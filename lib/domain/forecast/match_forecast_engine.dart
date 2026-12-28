@@ -34,7 +34,11 @@ class MatchForecastEngine {
     required List<HistoricalMatch> history,
     required DateTime kickoff,
   }) {
-    if (homeTeamId == awayTeamId) return null;
+    if (homeTeamId.isEmpty ||
+        awayTeamId.isEmpty ||
+        homeTeamId == awayTeamId) {
+      return null;
+    }
 
     final estimate = strengthEstimator.estimate(
       homeTeamId: homeTeamId,
@@ -46,8 +50,8 @@ class MatchForecastEngine {
     if (estimate == null) return null;
 
     final probabilities = poissonModel.predict(
-      estimate.homeExpectedGoals,
-      estimate.awayExpectedGoals,
+      homeExpectedGoals: estimate.homeExpectedGoals,
+      awayExpectedGoals: estimate.awayExpectedGoals,
     );
 
     return MatchForecast(
