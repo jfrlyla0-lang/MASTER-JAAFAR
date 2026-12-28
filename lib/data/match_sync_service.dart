@@ -1,16 +1,9 @@
-
 import 'package:sqflite/sqflite.dart';
-
 import 'local_database.dart';
 import 'providers/espn_scoreboard_service.dart';
 
 class MatchSyncService {
-  MatchSyncService({
-    EspnScoreboardService? provider,
-    LocalDatabase? localDatabase,
-  })  : _provider = provider ?? EspnScoreboardService(),
-        _localDatabase = localDatabase ?? LocalDatabase.instance;
-
+  MatchSyncService({EspnScoreboardService? provider, LocalDatabase? localDatabase}) : _provider = provider ?? EspnScoreboardService(), _localDatabase = localDatabase ?? LocalDatabase.instance;
   final EspnScoreboardService _provider;
   final LocalDatabase _localDatabase;
 
@@ -18,127 +11,41 @@ class MatchSyncService {
     final matches = await _provider.fetchMatches(date: date);
     final db = await _localDatabase.database;
     final syncedAt = DateTime.now().toUtc().toIso8601String();
-
-    return db.transaction((transaction) async {
-      var savedCount = 0;
-      final processedMatchIds = <String>{};
-
-      for (final match in matches) {
-        if (match.id.trim().isEmpty ||
-            match.homeTeamId.trim().isEmpty ||
-            match.awayTeamId.trim().isEmpty ||
-            match.homeTeam.trim().isEmpty ||
-            match.awayTeam.trim().isEmpty ||
-            match.homeTeamId == match.awayTeamId ||
-            !processedMatchIds.add(match.id)) {
-          continue;
+    return db.transaction((tx) async {
+      var count = 0;
+      final seen = <String>{};
+      for (final m in matches) {
+        if (m.id.isEmpty || m.homeTeamId.isEmpty || m.awayTeamId.isEmpty || m.homeTeamId == m.awayTeamId || !seen.add(m.id)) continue;
+        await _upsert(tx, 'teams', m.homeTeamId, {'name': m.homeTeam, 'updated_at': syncedAt, 'country': null});
+        await _upsert(tx, 'teams', m.awayTeamId, {'name': m.awayTeam, 'updated_at': syncedAt, 'country': null});
+        final competitionId = m.competitionId.isEmpty ? null : m.competitionId;
+        if (competitionId != null) await _upsert(tx, 'competitions', competitionId, {'name': m.competition, 'country': m.competitionCountry, 'source': 'ESPN', 'updated_at': syncedAt});
+        final values = <String, Object?>{'competition_id': competitionId, 'competition_name': m.competition, 'home_team_id': m.homeTeamId, 'away_team_id': m.awayTeamId, 'kickoff_utc': m.kickoffUtc.toUtc().toIso8601String(), 'status': m.status, 'source': 'ESPN', 'updated_at': syncedAt, 'last_synced_at': syncedAt};
+        if (m.homeScore != null) values['home_score'] = m.homeScore;
+        if (m.awayScore != null) values['away_score'] = m.awayScore;
+        final updated = await tx.update('matches', values, where: 'id = ?', whereArgs: [m.id]);
+        if (updated == 0) await tx.insert('matches', {'id': m.id, ...values, 'home_score': m.homeScore, 'away_score': m.awayScore});
+        // Missing sections in ESPN responses never erase previously saved observations.
+        if (m.statistics.isNotEmpty) {
+          await tx.delete('match_team_statistics', where: 'match_id = ?', whereArgs: [m.id]);
+          for (final s in m.statistics) {
+            await tx.insert('match_team_statistics', {'match_id': m.id, 'team_id': s.teamId, 'statistic_name': s.name, 'display_value': s.displayValue, 'numeric_value': s.numericValue, 'source': 'ESPN', 'updated_at': syncedAt}, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
         }
-
-        await _updateOrInsert(
-          transaction,
-          table: 'teams',
-          id: match.homeTeamId,
-          values: {
-            'name': match.homeTeam,
-            'updated_at': syncedAt,
-          },
-        );
-
-        await _updateOrInsert(
-          transaction,
-          table: 'teams',
-          id: match.awayTeamId,
-          values: {
-            'name': match.awayTeam,
-            'updated_at': syncedAt,
-          },
-        );
-
-        final competitionId = match.competitionId.trim();
-        final normalizedCompetitionId =
-            competitionId.isEmpty ? null : competitionId;
-
-        if (normalizedCompetitionId != null) {
-          await _updateOrInsert(
-            transaction,
-            table: 'competitions',
-            id: normalizedCompetitionId,
-            values: {
-              'name': match.competition,
-              'country': match.competitionCountry,
-              'source': 'ESPN',
-              'updated_at': syncedAt,
-            },
-          );
+        if (m.events.isNotEmpty) {
+          await tx.delete('match_events', where: 'match_id = ?', whereArgs: [m.id]);
+          for (final e in m.events) {
+            await tx.insert('match_events', {'match_id': m.id, 'event_key': e.eventKey, 'team_id': e.teamId, 'event_type': e.type, 'clock_display': e.clockDisplay, 'clock_seconds': e.clockSeconds, 'athlete_name': e.athleteName, 'yellow_card': e.yellowCard ? 1 : 0, 'red_card': e.redCard ? 1 : 0, 'scoring_play': e.scoringPlay ? 1 : 0, 'source': 'ESPN', 'updated_at': syncedAt}, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
         }
-
-        final matchValues = <String, Object?>{
-          'competition_id': normalizedCompetitionId,
-          'competition_name': match.competition,
-          'home_team_id': match.homeTeamId,
-          'away_team_id': match.awayTeamId,
-          'kickoff_utc': match.kickoffUtc.toUtc().toIso8601String(),
-          'status': match.status,
-          'source': 'ESPN',
-          'updated_at': syncedAt,
-          'last_synced_at': syncedAt,
-        };
-
-        if (match.homeScore != null) {
-          matchValues['home_score'] = match.homeScore;
-        }
-        if (match.awayScore != null) {
-          matchValues['away_score'] = match.awayScore;
-        }
-
-        final updated = await transaction.update(
-          'matches',
-          matchValues,
-          where: 'id = ?',
-          whereArgs: [match.id],
-        );
-
-        if (updated == 0) {
-          await transaction.insert(
-            'matches',
-            {
-              'id': match.id,
-              ...matchValues,
-              'home_score': match.homeScore,
-              'away_score': match.awayScore,
-            },
-          );
-        }
-
-        savedCount++;
+        count++;
       }
-
-      return savedCount;
+      return count;
     });
   }
 
-  Future<void> _updateOrInsert(
-    DatabaseExecutor executor, {
-    required String table,
-    required String id,
-    required Map<String, Object?> values,
-  }) async {
-    final updated = await executor.update(
-      table,
-      values,
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-
-    if (updated == 0) {
-      await executor.insert(
-        table,
-        {
-          'id': id,
-          ...values,
-          if (table == 'teams') 'country': null,
-        },
-      );
-    }
+  Future<void> _upsert(DatabaseExecutor tx, String table, String id, Map<String, Object?> values) async {
+    final changed = await tx.update(table, values, where: 'id = ?', whereArgs: [id]);
+    if (changed == 0) await tx.insert(table, {'id': id, ...values});
   }
 }
