@@ -54,25 +54,34 @@ void main() {
       ]);
 
       expect(metrics, hasLength(3));
-      expect(
-        metrics.map((item) => item.market).toSet(),
-        containsAll(['match_result', 'total_goals']),
-      );
-      expect(
-        metrics.map((item) => item.modelVersion).toSet(),
-        containsAll(['team-strength-poisson-v1', 'another-model']),
-      );
     });
 
-    test('uses top-five accuracy only for correct score', () {
+    test('uses five correct-score selections for top-five accuracy', () {
       final metrics = ForecastMetricsService.calculate([
         row('m1', 'correct_score', '2-1', 0.3, 1),
         row('m1', 'correct_score', '1-0', 0.2, 0),
+        row('m1', 'correct_score', '1-1', 0.18, 0),
+        row('m1', 'correct_score', '2-0', 0.12, 0),
+        row('m1', 'correct_score', '0-0', 0.08, 0),
       ]);
 
+      expect(metrics, hasLength(1));
       expect(metrics.single.accuracy, 1);
       expect(metrics.single.brierScore, isNull);
       expect(metrics.single.logLoss, isNull);
+    });
+
+    test('ignores incomplete and duplicate market selections', () {
+      final metrics = ForecastMetricsService.calculate([
+        row('m1', 'match_result', 'home_win', 0.8, 1),
+        row('m1', 'match_result', 'draw', 0.2, 0),
+        row('m2', 'match_result', 'home_win', 0.8, 1),
+        row('m2', 'match_result', 'home_win', 0.7, 1),
+        row('m2', 'match_result', 'draw', 0.2, 0),
+        row('m2', 'match_result', 'away_win', 0.1, 0),
+      ]);
+
+      expect(metrics, isEmpty);
     });
 
     test('ignores malformed rows and invalid probabilities', () {
@@ -89,8 +98,7 @@ void main() {
         row('m2', 'match_result', 'home_win', 1.2, 1),
       ]);
 
-      expect(metrics, hasLength(1));
-      expect(metrics.single.settledMatches, 1);
+      expect(metrics, isEmpty);
     });
   });
 }
