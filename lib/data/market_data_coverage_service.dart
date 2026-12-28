@@ -1,4 +1,3 @@
-
 import 'local_database.dart';
 
 class MarketCoverage {
@@ -82,9 +81,20 @@ class MarketDataCoverageService {
       ],
     );
 
+    final events = await db.query(
+      'match_events',
+      columns: [
+        'match_id',
+        'team_id',
+        'yellow_card',
+        'red_card',
+      ],
+    );
+
     return calculate(
       matches: matches,
       statistics: statistics,
+      events: events,
       minimumMatches: minimumMatches,
     );
   }
@@ -117,6 +127,24 @@ class MarketDataCoverageService {
           .putIfAbsent(matchId, () => <String, Set<String>>{})
           .putIfAbsent(teamId, () => <String>{})
           .add(name);
+    }
+
+    final cardEventsByMatch = <String, Set<String>>{};
+
+    for (final row in events) {
+      final matchId = _string(row['match_id']);
+      final teamId = _string(row['team_id']);
+
+      if (matchId == null || teamId == null) continue;
+
+      final hasYellow = _isTrue(row['yellow_card']);
+      final hasRed = _isTrue(row['red_card']);
+
+      if (hasYellow || hasRed) {
+        cardEventsByMatch
+            .putIfAbsent(matchId, () => <String>{})
+            .add(teamId);
+      }
     }
 
     final groups = <String, _CoverageAccumulator>{};
@@ -153,7 +181,15 @@ class MarketDataCoverageService {
         group.corners++;
       }
 
-      if (_hasCardStats(homeStats) && _hasCardStats(awayStats)) {
+      final eventTeams =
+          cardEventsByMatch[matchId] ?? const <String>{};
+
+      final homeHasCardData =
+          _hasCardStats(homeStats) || eventTeams.contains(homeId);
+      final awayHasCardData =
+          _hasCardStats(awayStats) || eventTeams.contains(awayId);
+
+      if (homeHasCardData && awayHasCardData) {
         group.cards++;
       }
     }
@@ -195,6 +231,10 @@ class MarketDataCoverageService {
         name == 'redcards' ||
         name == 'redcard' ||
         name == 'totalredcards');
+  }
+
+  static bool _isTrue(Object? value) {
+    return value == true || value == 1 || value == '1';
   }
 
   static String _normalize(String value) =>
