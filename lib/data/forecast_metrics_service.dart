@@ -1,3 +1,4 @@
+
 import 'dart:math' as math;
 
 import 'local_database.dart';
@@ -102,6 +103,7 @@ class ForecastMetricsService {
 
       for (final row in group) {
         final selection = row['selection'] as String;
+
         if (!selections.add(selection)) {
           valid = false;
           break;
@@ -138,25 +140,38 @@ class ForecastMetricsService {
           .map((row) => (row['outcome'] as num).toInt())
           .toList();
 
-      final maxProbability =
-          probabilities.reduce((a, b) => a > b ? a : b);
+      bool correct;
 
-      var correct = false;
+      if (market == 'correct_score') {
+        // Top-5 accuracy: any correct score among the five counts.
+        correct = outcomes.any((outcome) => outcome == 1);
+      } else {
+        final maxProbability =
+            probabilities.reduce((a, b) => a > b ? a : b);
 
-      for (var i = 0; i < group.length; i++) {
-        if (probabilities[i] == maxProbability && outcomes[i] == 1) {
-          correct = true;
-          break;
+        correct = false;
+
+        for (var i = 0; i < group.length; i++) {
+          if (probabilities[i] == maxProbability &&
+              outcomes[i] == 1) {
+            correct = true;
+            break;
+          }
         }
       }
 
       final key = '$market\u0000$version';
       final accumulator =
-          accumulators.putIfAbsent(key, () => _Accumulator(market, version));
+          accumulators.putIfAbsent(
+        key,
+        () => _Accumulator(market, version),
+      );
 
       accumulator.matches++;
       if (correct) accumulator.correct++;
 
+      // Top-5 exact-score hit rate is not a probability calibration
+      // metric, so Brier and LogLoss are intentionally unavailable.
       if (market == 'correct_score') continue;
 
       var brier = 0.0;
