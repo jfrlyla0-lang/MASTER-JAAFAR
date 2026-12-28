@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'data/forecast_pipeline_service.dart';
 import 'data/local_database.dart';
 import 'data/match_sync_service.dart';
+import 'data/market_data_coverage_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -302,6 +303,99 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  Widget _coverageCard(MarketCoverage coverage) {
+    final cornerPercent =
+        (coverage.cornerCoverage * 100).toStringAsFixed(1);
+    final cardPercent =
+        (coverage.cardCoverage * 100).toStringAsFixed(1);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              coverage.competitionName.isEmpty
+                  ? coverage.competitionId
+                  : coverage.competitionName,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'المباريات المكتملة: ${coverage.completedMatches}',
+            ),
+            const SizedBox(height: 8),
+            _coverageRow(
+              label: 'بيانات الركنيات',
+              available: coverage.cornerMatches,
+              total: coverage.completedMatches,
+              percent: cornerPercent,
+              ready: coverage.cornersReady,
+            ),
+            const SizedBox(height: 8),
+            _coverageRow(
+              label: 'بيانات البطاقات',
+              available: coverage.cardMatches,
+              total: coverage.completedMatches,
+              percent: cardPercent,
+              ready: coverage.cardsReady,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'الحد الأدنى المطلوب: ${coverage.minimumMatches} مباراة',
+              style: const TextStyle(
+                color: Colors.grey,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _coverageRow({
+    required String label,
+    required int available,
+    required int total,
+    required String percent,
+    required bool ready,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label)),
+            Text(
+              '$available / $total  ($percent%)',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        LinearProgressIndicator(
+          value: total == 0
+              ? 0
+              : (available / total).clamp(0.0, 1.0),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          ready ? 'التغطية كافية مبدئياً' : 'البيانات غير كافية بعد',
+          style: TextStyle(
+            fontSize: 11,
+            color: ready ? Colors.green : Colors.orange,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = _data;
@@ -381,6 +475,38 @@ class _DashboardPageState extends State<DashboardPage> {
 
             ...data.matches.map(_forecastCard),
 
+            const SizedBox(height: 18),
+
+            Text(
+              'تغطية بيانات الأسواق (${data.marketCoverage.length})',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+
+            const SizedBox(height: 8),
+
+            const Text(
+              'هذا القسم يقيس توفر البيانات التاريخية فقط. '
+              'لا يعني أن توقعات الركنيات أو البطاقات أصبحت متاحة.',
+              style: TextStyle(
+                color: Colors.grey,
+                fontSize: 12,
+              ),
+            ),
+
+            const SizedBox(height: 8),
+
+            if (data.marketCoverage.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'لا توجد بيانات تغطية كافية للبطولات المحفوظة.',
+                  ),
+                ),
+              ),
+
+            ...data.marketCoverage.map(_coverageCard),
+
             const SizedBox(height: 12),
 
             Text(
@@ -434,7 +560,7 @@ class _DashboardPageState extends State<DashboardPage> {
           const Text(
             'الأسواق الحالية: نتيجة المباراة، أكثر أو أقل من 2.5 هدف، '
             'تسجيل الفريقين، وأفضل خمس نتائج صحيحة. '
-            'الركنيات والبطاقات لا تظهر قبل توفر بيانات تاريخية '
+            'الركنيات والبطاقات لا تظهر كتوقعات قبل توفر بيانات تاريخية '
             'موثوقة ونماذج مختبرة.',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
