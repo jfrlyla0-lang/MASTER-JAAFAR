@@ -1,0 +1,174 @@
+import 'dart:convert';
+import 'dart:io';
+
+class EspnMatch {
+  const EspnMatch({
+    required this.id,
+    required this.homeTeamId,
+    required this.homeTeam,
+    required this.awayTeamId,
+    required this.awayTeam,
+    required this.kickoffUtc,
+    required this.status,
+    required this.competition,
+    this.homeScore,
+    this.awayScore,
+  });
+
+  final String id;
+  final String homeTeamId;
+  final String homeTeam;
+  final String awayTeamId;
+  final String awayTeam;
+  final DateTime kickoffUtc;
+  final String status;
+  final String competition;
+  final int? homeScore;
+  final int? awayScore;
+
+  bool get isFinished =>
+      status == 'STATUS_FULL_TIME' ||
+      status == 'STATUS_FINAL';
+
+  factory EspnMatch.fromJson(Map<String, dynamic> json) {
+    final competitions = json['competitions'] as List? ?? [];
+    final competition = competitions.isNotEmpty
+        ? _asMap(competitions.first)
+        : <String, dynamic>{};
+
+    final competitors = competition['competitors'] as List? ?? [];
+
+    Map<String, dynamic>? home;
+    Map<String, dynamic>? away;
+
+    for (final item in competitors) {
+      final competitor = _asMap(item);
+      if (competitor['homeAway'] == 'home') {
+        home = competitor;
+      } else if (competitor['homeAway'] == 'away') {
+        away = competitor;
+      }
+    }
+
+    if (home == null || away == null) {
+      throw const FormatException('Missing team information');
+    }
+
+    final homeTeam = _asMap(home['team']);
+    final awayTeam = _asMap(away['team']);
+    final statusInfo = _asMap(competition['status']);
+    final statusType = _asMap(statusInfo['type']);
+
+    final date = DateTime.tryParse(
+      (json['date'] ?? '').toString(),
+    );
+
+    if (date == null) {
+      throw const FormatException('Invalid match date');
+    }
+
+    return EspnMatch(
+      id: (json['id'] ?? '').toString(),
+      homeTeamId: (homeTeam['id'] ?? '').toString(),
+      homeTeam: (homeTeam['displayName'] ?? '').toString(),
+      awayTeamId: (awayTeam['id'] ?? '').toString(),
+      awayTeam: (awayTeam['displayName'] ?? '').toString(),
+      kickoffUtc: date.toUtc(),
+      status: (statusType['name'] ?? 'UNKNOWN').toString(),
+      competition: (competition['altGameNote'] ??
+              json['name'] ??
+              'Unknown competition')
+          .toString(),
+      homeScore: int.tryParse((home['score'] ?? '').toString()),
+      awayScore: int.tryParse((away['score'] ?? '').toString()),
+    );
+  }
+
+  static Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    return <String, dynamic>{};
+  }
+}
+
+class EspnScoreboardService {
+  static const String _baseUrl =
+      'https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard';
+
+  Future<List<EspnMatch>> fetchMatches({
+    DateTime? date,
+  }) async {
+    final selectedDate = date ?? DateTime.now();
+
+    final dateString = '${selectedDate.year.toString().padLeft(4, '0')}'
+        '${selectedDate.month.toString().padLeft(2, '0')}'
+        '${selectedDate.day.toString().padLeft(2, '0')}';
+
+    final uri = Uri.parse(_baseUrl).replace(
+      queryParameters: {'dates': dateString},
+    );
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
+
+    try {
+      final request = await client.getUrl(uri).timeout(
+        const Duration(seconds: 25),
+      );
+
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/json',
+      );
+
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
+
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException(
+          'ESPN returned HTTP ${response.statusCode}',
+          uri: uri,
+        );
+      }
+
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 25));
+
+      final decoded = jsonDecode(body);
+
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Invalid ESPN response');
+      }
+
+      final events = decoded['events'];
+
+      if (events is! List) {
+        throw const FormatException('Missing events list');
+      }
+
+      final matches = <EspnMatch>[];
+
+      for (final event in events) {
+        if (event is! Map<String, dynamic>) continue;
+
+        try {
+          final match = EspnMatch.fromJson(event);
+
+          if (match.id.isNotEmpty &&
+              match.homeTeam.isNotEmpty &&
+              match.awayTeam.isNotEmpty) {
+            matches.add(match);
+          }
+        } on FormatException {
+          // Skip incomplete records; never invent missing values.
+        }
+      }
+
+      return matches;
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
