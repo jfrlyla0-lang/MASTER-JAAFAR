@@ -22,7 +22,8 @@ class MatchSyncService {
       var savedCount = 0;
 
       for (final match in matches) {
-        if (match.homeTeamId.isEmpty ||
+        if (match.id.isEmpty ||
+            match.homeTeamId.isEmpty ||
             match.awayTeamId.isEmpty ||
             match.homeTeam.isEmpty ||
             match.awayTeam.isEmpty) {
@@ -56,14 +57,16 @@ class MatchSyncService {
           {
             'id': match.id,
             'competition_id': null,
+            'competition_name': match.competition,
             'home_team_id': match.homeTeamId,
             'away_team_id': match.awayTeamId,
-            'kickoff_utc': match.kickoffUtc.toIso8601String(),
+            'kickoff_utc': match.kickoffUtc.toUtc().toIso8601String(),
             'status': match.status,
             'home_score': match.homeScore,
             'away_score': match.awayScore,
             'source': 'ESPN',
             'updated_at': now,
+            'last_synced_at': now,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
