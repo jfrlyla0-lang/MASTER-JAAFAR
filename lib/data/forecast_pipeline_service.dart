@@ -1,9 +1,9 @@
-
 import 'local_database.dart';
 import 'historical_match_forecast_service.dart';
 import 'forecast_persistence_service.dart';
 import 'forecast_settlement_service.dart';
 import 'forecast_metrics_service.dart';
+import 'market_data_coverage_service.dart';
 
 class ForecastSelectionView {
   const ForecastSelectionView({
@@ -39,6 +39,7 @@ class ForecastDashboardData {
   const ForecastDashboardData({
     required this.matches,
     required this.metrics,
+    required this.marketCoverage,
     required this.generatedForecasts,
     required this.settledSelections,
     required this.skippedMatches,
@@ -46,6 +47,7 @@ class ForecastDashboardData {
 
   final List<ForecastMatchView> matches;
   final List<ForecastMarketMetrics> metrics;
+  final List<MarketCoverage> marketCoverage;
   final int generatedForecasts;
   final int settledSelections;
   final int skippedMatches;
@@ -58,18 +60,21 @@ class ForecastPipelineService {
     ForecastPersistenceService? persistence,
     ForecastSettlementService? settlement,
     ForecastMetricsService? metrics,
+    MarketDataCoverageService? coverage,
   })  : _database = database ?? LocalDatabase.instance,
         _historicalForecasts =
             historicalForecasts ?? HistoricalMatchForecastService(),
         _persistence = persistence ?? ForecastPersistenceService(),
         _settlement = settlement ?? ForecastSettlementService(),
-        _metrics = metrics ?? ForecastMetricsService();
+        _metrics = metrics ?? ForecastMetricsService(),
+        _coverage = coverage ?? MarketDataCoverageService();
 
   final LocalDatabase _database;
   final HistoricalMatchForecastService _historicalForecasts;
   final ForecastPersistenceService _persistence;
   final ForecastSettlementService _settlement;
   final ForecastMetricsService _metrics;
+  final MarketDataCoverageService _coverage;
 
   static const String _eligibleStatusSql = '''
     UPPER(COALESCE(status, '')) NOT LIKE '%POSTPONED%'
@@ -106,6 +111,7 @@ class ForecastPipelineService {
 
     for (final fixture in fixtures) {
       final matchId = fixture['id']?.toString() ?? '';
+
       if (matchId.isEmpty) {
         skipped++;
         continue;
@@ -170,6 +176,7 @@ class ForecastPipelineService {
 
     for (final entry in grouped.entries) {
       final first = entry.value.first;
+
       final kickoff = DateTime.tryParse(
         first['kickoff_utc']?.toString() ?? '',
       );
@@ -183,6 +190,7 @@ class ForecastPipelineService {
         if (raw is! num) continue;
 
         final probability = raw.toDouble();
+
         if (!probability.isFinite ||
             probability < 0 ||
             probability > 1) {
@@ -212,9 +220,13 @@ class ForecastPipelineService {
       );
     }
 
+    final coverage = await _coverage.loadCoverage();
+    final metrics = await _metrics.loadMetrics();
+
     return ForecastDashboardData(
       matches: views,
-      metrics: await _metrics.loadMetrics(),
+      metrics: metrics,
+      marketCoverage: coverage,
       generatedForecasts: generated,
       settledSelections: settled,
       skippedMatches: skipped,
