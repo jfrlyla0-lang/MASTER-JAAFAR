@@ -17,6 +17,19 @@ class HistoricalMatchForecastService {
   final MatchForecastEngine _engine;
   final int maxHistory;
 
+  static bool isCompletedStatus(String status) {
+    const completed = {
+      'FINAL',
+      'STATUS_FINAL',
+      'FULL_TIME',
+      'STATUS_FULL_TIME',
+      'COMPLETED',
+      'STATUS_COMPLETED',
+    };
+
+    return completed.contains(status.trim().toUpperCase());
+  }
+
   Future<MatchForecast?> predictForMatch(
     String matchId, {
     DateTime? now,
@@ -58,9 +71,7 @@ class HistoricalMatchForecastService {
     final status = _readString(fixture['status'])?.toUpperCase() ?? '';
 
     if (_isIneligibleStatus(status) ||
-        status.contains('FINAL') ||
-        status.contains('FULL_TIME') ||
-        status.contains('COMPLETED') ||
+        isCompletedStatus(status) ||
         status.contains('IN_PROGRESS') ||
         status.contains('LIVE')) {
       return null;
@@ -79,12 +90,15 @@ class HistoricalMatchForecastService {
         AND id != ?
         AND home_score IS NOT NULL
         AND away_score IS NOT NULL
-        AND kickoff_utc < ?
-        AND (
-          UPPER(status) LIKE '%FINAL%'
-          OR UPPER(status) LIKE '%FULL_TIME%'
-          OR UPPER(status) LIKE '%COMPLETED%'
+        AND UPPER(TRIM(status)) IN (
+          'FINAL',
+          'STATUS_FINAL',
+          'FULL_TIME',
+          'STATUS_FULL_TIME',
+          'COMPLETED',
+          'STATUS_COMPLETED'
         )
+        AND kickoff_utc < ?
       ORDER BY kickoff_utc DESC
       LIMIT ?
       ''',
@@ -141,7 +155,7 @@ class HistoricalMatchForecastService {
           awayTeamId: awayTeamId,
           homeGoals: homeGoals,
           awayGoals: awayGoals,
-          playedAt: playedAt,
+          playedAt: playedAt.toUtc(),
         ),
       );
     }
