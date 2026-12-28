@@ -43,9 +43,19 @@ class HistoricalBacktestService {
 
   final MatchForecastEngine _engine;
 
-  HistoricalBacktestReport run(List<HistoricalMatch> matches) {
+  HistoricalBacktestReport run(
+    List<HistoricalMatch> matches, {
+    DateTime? evaluateThrough,
+  }) {
     final ordered = List<HistoricalMatch>.from(matches)
       ..sort((a, b) => a.playedAt.compareTo(b.playedAt));
+
+    final targets = evaluateThrough == null
+        ? ordered
+        : ordered
+            .where((m) =>
+                !m.playedAt.isAfter(evaluateThrough))
+            .toList();
 
     final resultMetrics = <String, _MetricAccumulator>{
       'match_result': _MetricAccumulator('match_result'),
@@ -56,10 +66,10 @@ class HistoricalBacktestService {
 
     var forecasted = 0;
 
-    for (final match in ordered) {
+    for (final match in targets) {
       if (!_isValid(match)) continue;
 
-      // Strictly earlier matches only: no future-data leakage.
+      // Only matches strictly before the target kickoff.
       final history = ordered
           .where((previous) =>
               previous.playedAt.isBefore(match.playedAt))
@@ -82,43 +92,33 @@ class HistoricalBacktestService {
               ? 1
               : 2;
 
-      final resultProbabilities = [
-        forecast.probabilities.homeWin,
-        forecast.probabilities.draw,
-        forecast.probabilities.awayWin,
-      ];
-
       resultMetrics['match_result']!.addMulticlass(
-        resultProbabilities,
+        [
+          forecast.probabilities.homeWin,
+          forecast.probabilities.draw,
+          forecast.probabilities.awayWin,
+        ],
         actualResult,
       );
 
-      final actualOver25 =
-          match.homeGoals + match.awayGoals >= 3;
-
       resultMetrics['total_goals']!.addBinary(
         forecast.probabilities.over25,
-        actualOver25,
+        match.homeGoals + match.awayGoals >= 3,
       );
-
-      final actualBtts =
-          match.homeGoals > 0 && match.awayGoals > 0;
 
       resultMetrics['both_teams_to_score']!.addBinary(
         forecast.probabilities.bothTeamsToScore,
-        actualBtts,
+        match.homeGoals > 0 && match.awayGoals > 0,
       );
     }
 
-    final metrics = resultMetrics.values
-        .map((item) => item.build())
-        .toList();
-
     return HistoricalBacktestReport(
-      totalMatches: ordered.length,
+      totalMatches: targets.length,
       forecastedMatches: forecasted,
-      skippedMatches: ordered.length - forecasted,
-      metrics: metrics,
+      skippedMatches: targets.length - forecasted,
+      metrics: resultMetrics.values
+          .map((item) => item.build())
+          .toList(),
     );
   }
 
@@ -143,13 +143,17 @@ class _MetricAccumulator {
 
   void addMulticlass(List<double> probabilities, int actual) {
     if (probabilities.length != 3 ||
-        probabilities.any((p) => !p.isFinite || p < 0 || p > 1)) {
+        actual < 0 ||
+        actual >= 3 ||
+        probabilities.any(
+          (p) => !p.isFinite || p < 0 || p > 1,
+        )) {
       return;
     }
 
     var brier = 0.0;
 
-    for (var i = 0; i < probabilities.length; i++) {
+    for (var i = 0; i < 3; i++) {
       final expected = i == actual ? 1.0 : 0.0;
       final difference = probabilities[i] - expected;
       brier += difference * difference;
