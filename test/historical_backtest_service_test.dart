@@ -35,9 +35,13 @@ void main() {
       return matches;
     }
 
-    test('evaluates matches only after sufficient history', () {
-      final report =
-          HistoricalBacktestService().run(buildMatches());
+    test('evaluates matches after sufficient history', () {
+      final matches = buildMatches();
+
+      final report = HistoricalBacktestService().run(
+        matches,
+        evaluateThrough: matches.last.playedAt,
+      );
 
       expect(report.totalMatches, 9);
       expect(report.forecastedMatches, greaterThan(0));
@@ -55,10 +59,14 @@ void main() {
       }
     });
 
-    test('future results cannot change an earlier forecast', () {
+    test('future matches do not change the evaluated sample', () {
       final original = buildMatches();
+      final cutoff = original.last.playedAt;
 
-      final baseline = HistoricalBacktestService().run(original);
+      final baseline = HistoricalBacktestService().run(
+        original,
+        evaluateThrough: cutoff,
+      );
 
       final withFuture = [
         ...original,
@@ -71,17 +79,28 @@ void main() {
         ),
       ];
 
-      final changed = HistoricalBacktestService().run(withFuture);
-
-      expect(
-        changed.metrics.first.brierScore,
-        closeTo(baseline.metrics.first.brierScore, 1e-12),
+      final changed = HistoricalBacktestService().run(
+        withFuture,
+        evaluateThrough: cutoff,
       );
 
-      expect(
-        changed.metrics.first.logLoss,
-        closeTo(baseline.metrics.first.logLoss, 1e-12),
-      );
+      expect(changed.totalMatches, baseline.totalMatches);
+      expect(changed.forecastedMatches, baseline.forecastedMatches);
+
+      for (var i = 0; i < baseline.metrics.length; i++) {
+        expect(
+          changed.metrics[i].brierScore,
+          closeTo(baseline.metrics[i].brierScore, 1e-12),
+        );
+        expect(
+          changed.metrics[i].logLoss,
+          closeTo(baseline.metrics[i].logLoss, 1e-12),
+        );
+        expect(
+          changed.metrics[i].accuracy,
+          closeTo(baseline.metrics[i].accuracy, 1e-12),
+        );
+      }
     });
 
     test('does not forecast invalid matches', () {
