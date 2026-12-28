@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'data/forecast_pipeline_service.dart';
 import 'data/local_database.dart';
 import 'data/match_sync_service.dart';
 
@@ -10,87 +12,434 @@ Future<void> main() async {
 
 class MasterJaafarApp extends StatelessWidget {
   const MasterJaafarApp({super.key});
+
   @override
-  Widget build(BuildContext context) => MaterialApp(title: 'MASTER.JAAFAR', debugShowCheckedModeBanner: false, theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF174A36)), useMaterial3: true), home: const DashboardPage());
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MASTER.JAAFAR',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF174A36),
+        ),
+        useMaterial3: true,
+      ),
+      home: const DashboardPage(),
+    );
+  }
 }
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
+
   @override
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
 class _DashboardPageState extends State<DashboardPage> {
-  final MatchSyncService _syncService = MatchSyncService();
-  List<Map<String, Object?>> _matches = [];
+  final MatchSyncService _sync = MatchSyncService();
+  final ForecastPipelineService _pipeline = ForecastPipelineService();
+
   DateTime _selectedDate = DateTime.now();
-  bool _loading = false;
-  String _message = 'المباريات المحفوظة على الهاتف';
+
+  List<Map<String, Object?>> _savedMatches = [];
+  ForecastDashboardData? _data;
+
+  bool _busy = false;
+  String _status = 'المباريات المحفوظة على الهاتف';
   String? _error;
 
   @override
-  void initState() { super.initState(); _loadSavedMatches(); }
+  void initState() {
+    super.initState();
+    _loadSavedMatches();
+  }
 
   Future<void> _loadSavedMatches() async {
     final db = await LocalDatabase.instance.database;
-    final rows = await db.rawQuery("SELECT matches.id, matches.kickoff_utc, matches.status, matches.home_score, matches.away_score, matches.competition_name, home.name AS home_team, away.name AS away_team, (SELECT COUNT(*) FROM match_team_statistics s WHERE s.match_id = matches.id) AS stat_count, (SELECT COUNT(*) FROM match_events e WHERE e.match_id = matches.id) AS event_count FROM matches INNER JOIN teams AS home ON home.id = matches.home_team_id INNER JOIN teams AS away ON away.id = matches.away_team_id ORDER BY matches.kickoff_utc ASC");
-    if (mounted) setState(() => _matches = rows);
+
+    final rows = await db.rawQuery('''
+      SELECT
+        m.id,
+        m.kickoff_utc,
+        m.status,
+        m.home_score,
+        m.away_score,
+        m.competition_name,
+        home.name AS home_team,
+        away.name AS away_team
+      FROM matches m
+      INNER JOIN teams home ON home.id = m.home_team_id
+      INNER JOIN teams away ON away.id = m.away_team_id
+      ORDER BY m.kickoff_utc ASC
+    ''');
+
+    if (mounted) {
+      setState(() => _savedMatches = rows);
+    }
   }
 
   Future<void> _chooseDate() async {
-    final chosen = await showDatePicker(context: context, initialDate: _selectedDate, firstDate: DateTime(2010), lastDate: DateTime(2035), helpText: 'اختر يوم المباريات');
-    if (chosen != null && mounted) setState(() => _selectedDate = DateTime(chosen.year, chosen.month, chosen.day));
+    final chosen = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2010),
+      lastDate: DateTime(2035),
+    );
+
+    if (chosen != null && mounted) {
+      setState(() {
+        _selectedDate =
+            DateTime(chosen.year, chosen.month, chosen.day);
+      });
+    }
   }
 
-  String _dateLabel(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  String _date(DateTime value) {
+    final d = value.toLocal();
 
-  Future<void> _refreshMatches() async {
-    if (_loading) return;
-    setState(() { _loading = true; _error = null; _message = 'جارٍ الاتصال بمصدر ESPN...'; });
-    try {
-      final count = await _syncService.syncMatches(date: _selectedDate);
-      await _loadSavedMatches();
-      if (mounted) setState(() => _message = 'اكتمل التحديث ليوم ${_dateLabel(_selectedDate)}. المباريات المستلمة: $count');
-    } catch (error) {
-      if (mounted) setState(() { _error = error.toString(); _message = 'تعذر التحديث. البيانات المحفوظة بقيت كما هي.'; });
-    } finally { if (mounted) setState(() => _loading = false); }
+    return '${d.day.toString().padLeft(2, '0')}/'
+        '${d.month.toString().padLeft(2, '0')}/${d.year}';
   }
 
   String _formatDate(Object? value) {
     final date = DateTime.tryParse(value?.toString() ?? '');
+
     if (date == null) return 'موعد غير معروف';
+
     final local = date.toLocal();
-    return '${_dateLabel(local)} - ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+
+    return '${_date(local)} - '
+        '${local.hour.toString().padLeft(2, '0')}:'
+        '${local.minute.toString().padLeft(2, '0')}';
   }
 
-  String _score(Map<String, Object?> m) => m['home_score'] == null || m['away_score'] == null ? 'لا توجد نتيجة' : '${m['home_score']} - ${m['away_score']}';
+  Future<void> _syncAndAnalyze() async {
+    if (_busy) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _status = 'جارٍ جلب مباريات ESPN...';
+    });
+
+    try {
+      final count = await _sync.syncMatches(
+        date: _selectedDate,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _status = 'تم استلام $count مباراة. جارٍ تشغيل التحليل...';
+      });
+
+      final result = await _pipeline.refresh();
+
+      await _loadSavedMatches();
+
+      if (!mounted) return;
+
+      setState(() {
+        _data = result;
+        _status = 'اكتملت الدورة: أضيف '
+            '${result.generatedForecasts} اختياراً توقعياً، '
+            'وسُوّي ${result.settledSelections} اختياراً.';
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _status = 'تعذر التحديث. البيانات المحفوظة بقيت كما هي.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _analyzeSaved() async {
+    if (_busy) return;
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _status = 'جارٍ تحليل البيانات المحفوظة...';
+    });
+
+    try {
+      final result = await _pipeline.refresh();
+
+      if (mounted) {
+        setState(() {
+          _data = result;
+          _status = 'اكتمل التحليل. تم تجاوز '
+              '${result.skippedMatches} مباراة لعدم كفاية البيانات '
+              'أو تعذر تحليلها.';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _marketName(String market) {
+    return switch (market) {
+      'match_result' => 'الفائز',
+      'total_goals' => 'مجموع الأهداف',
+      'both_teams_to_score' => 'يسجل الفريقان',
+      'correct_score' => 'النتيجة الصحيحة',
+      _ => market,
+    };
+  }
+
+  String _selectionName(String market, String selection) {
+    if (market == 'match_result') {
+      return switch (selection) {
+        'home_win' => 'فوز صاحب الأرض',
+        'draw' => 'تعادل',
+        'away_win' => 'فوز الضيف',
+        _ => selection,
+      };
+    }
+
+    if (market == 'total_goals') {
+      return selection == 'over_2.5'
+          ? 'أكثر من 2.5'
+          : 'أقل من 2.5';
+    }
+
+    if (market == 'both_teams_to_score') {
+      return selection == 'yes' ? 'نعم' : 'لا';
+    }
+
+    return selection;
+  }
+
+  Widget _forecastCard(ForecastMatchView match) {
+    final groups = <String, List<ForecastSelectionView>>{};
+
+    for (final item in match.selections) {
+      groups.putIfAbsent(item.market, () => []).add(item);
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${match.homeTeam} × ${match.awayTeam}',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              '${match.competition} • ${_formatDate(match.kickoffUtc)}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.grey,
+              ),
+            ),
+            const Divider(),
+            for (final group in groups.entries) ...[
+              Text(
+                _marketName(group.key),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Wrap(
+                spacing: 6,
+                children: group.value.map((item) {
+                  return Chip(
+                    label: Text(
+                      '${_selectionName(item.market, item.selection)} '
+                      '${(item.probability * 100).toStringAsFixed(1)}%',
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metricCard(ForecastMarketMetrics metric) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _marketName(metric.market),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            Text('المباريات المقيمة: ${metric.settledMatches}'),
+            Text(
+              'دقة الاختيار الأعلى: '
+              '${(metric.accuracy * 100).toStringAsFixed(1)}%',
+            ),
+            if (metric.brierScore != null)
+              Text('Brier: ${metric.brierScore!.toStringAsFixed(4)}'),
+            if (metric.logLoss != null)
+              Text('Log Loss: ${metric.logLoss!.toStringAsFixed(4)}'),
+            const Text(
+              'مؤشر وصفي، ولا يكفي وحده لإثبات تحسن النموذج.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('MASTER.JAAFAR')),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      Text('مركز المباريات', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 8),
-      const Text('بيانات المباريات والإحصائيات المتاحة من ESPN، مع حفظ محلي.'),
-      const SizedBox(height: 14),
-      OutlinedButton.icon(onPressed: _loading ? null : _chooseDate, icon: const Icon(Icons.calendar_month), label: Text('تاريخ المزامنة: ${_dateLabel(_selectedDate)}')),
-      const SizedBox(height: 8),
-      FilledButton.icon(onPressed: _loading ? null : _refreshMatches, icon: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync), label: Text(_loading ? 'جارٍ التحديث...' : 'مزامنة مباريات هذا اليوم')),
-      const SizedBox(height: 12),
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(_message))),
-      if (_error != null) ...[const SizedBox(height: 8), Text(_error!, style: const TextStyle(color: Colors.red))],
-      const SizedBox(height: 20),
-      Text('المباريات المحفوظة: ${_matches.length}', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: 10),
-      if (_matches.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('لا توجد مباريات محفوظة بعد. اختر التاريخ ثم ابدأ المزامنة.'))),
-      ..._matches.map((m) => Card(child: ListTile(
-        title: Text('${m['home_team']} - ${m['away_team']}'),
-        subtitle: Text('${m['competition_name']}\n${_formatDate(m['kickoff_utc'])}\nالحالة: ${m['status']}\nإحصائيات الفرق: ${m['stat_count']} | أحداث المباراة: ${m['event_count']}'),
-        isThreeLine: true,
-        trailing: Text(_score(m), textAlign: TextAlign.center),
-      ))),
-      const SizedBox(height: 16),
-      const Text('الإحصائيات والأحداث تظهر فقط عندما يرسلها ESPN. غيابها لا يُفسّر كصفر، ولا تُنشأ توقعات قبل توفر بيانات كافية واختبارها.'),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final data = _data;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('MASTER.JAAFAR'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'مركز التحليل والتوقعات',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'توقعات محفوظة محلياً وتسوية تلقائية بعد النتيجة النهائية.',
+          ),
+          const SizedBox(height: 12),
+
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _chooseDate,
+            icon: const Icon(Icons.calendar_month),
+            label: Text('تاريخ المزامنة: ${_date(_selectedDate)}'),
+          ),
+
+          FilledButton.icon(
+            onPressed: _busy ? null : _syncAndAnalyze,
+            icon: const Icon(Icons.sync),
+            label: const Text('مزامنة ESPN وتشغيل التحليل'),
+          ),
+
+          const SizedBox(height: 6),
+
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _analyzeSaved,
+            icon: const Icon(Icons.analytics_outlined),
+            label: const Text('تحليل البيانات المحفوظة فقط'),
+          ),
+
+          if (_busy) const LinearProgressIndicator(),
+
+          const SizedBox(height: 10),
+
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(_status),
+            ),
+          ),
+
+          if (_error != null)
+            Text(
+              _error!,
+              style: const TextStyle(color: Colors.red),
+            ),
+
+          if (data != null) ...[
+            const SizedBox(height: 18),
+
+            Text(
+              'التوقعات القادمة (${data.matches.length})',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+
+            if (data.matches.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'لا توجد توقعات مؤهلة حالياً. '
+                    'قد لا تتوفر مباريات قادمة أو سجل تاريخي كافٍ.',
+                  ),
+                ),
+              ),
+
+            ...data.matches.map(_forecastCard),
+
+            const SizedBox(height: 12),
+
+            Text(
+              'مؤشرات الأداء (${data.metrics.length})',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+
+            if (data.metrics.isEmpty)
+              const Text(
+                'تظهر المؤشرات بعد تسوية مباريات لها توقعات محفوظة.',
+              ),
+
+            ...data.metrics.map(_metricCard),
+
+            Text(
+              'مباريات لم يتوفر لها تاريخ كافٍ: '
+              '${data.skippedMatches}',
+            ),
+          ],
+
+          const SizedBox(height: 18),
+
+          Text(
+            'المباريات المحفوظة (${_savedMatches.length})',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+
+          ..._savedMatches.map((m) {
+            return Card(
+              child: ListTile(
+                title: Text(
+                  '${m['home_team']} - ${m['away_team']}',
+                ),
+                subtitle: Text(
+                  '${m['competition_name']}\n'
+                  '${_formatDate(m['kickoff_utc'])}\n'
+                  'الحالة: ${m['status']}',
+                ),
+                isThreeLine: true,
+                trailing: Text(
+                  m['home_score'] == null || m['away_score'] == null
+                      ? '—'
+                      : '${m['home_score']} - ${m['away_score']}',
+                ),
+              ),
+            );
+          }),
+
+          const SizedBox(height: 16),
+
+          const Text(
+            'الأسواق الحالية: نتيجة المباراة، أكثر أو أقل من 2.5 هدف، '
+            'تسجيل الفريقين، وأفضل خمس نتائج صحيحة. '
+            'الركنيات والبطاقات لا تظهر قبل توفر بيانات تاريخية '
+            'موثوقة ونماذج مختبرة.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
 }
