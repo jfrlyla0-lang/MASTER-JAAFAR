@@ -15,12 +15,7 @@ class ForecastSettlementService {
     return db.transaction((tx) async {
       final matches = await tx.query(
         'matches',
-        columns: [
-          'id',
-          'status',
-          'home_score',
-          'away_score',
-        ],
+        columns: ['id', 'status', 'home_score', 'away_score'],
         where: '''
           home_score IS NOT NULL
           AND away_score IS NOT NULL
@@ -46,12 +41,9 @@ class ForecastSettlementService {
         );
 
         for (final forecast in forecasts) {
-          final market = forecast['market'] as String;
-          final selection = forecast['selection'] as String;
-
-          final outcome = _evaluate(
-            market: market,
-            selection: selection,
+          final outcome = evaluateSelection(
+            market: forecast['market'] as String,
+            selection: forecast['selection'] as String,
             homeGoals: home,
             awayGoals: away,
           );
@@ -60,10 +52,7 @@ class ForecastSettlementService {
 
           final changed = await tx.update(
             'forecasts',
-            {
-              'settled': 1,
-              'outcome': outcome,
-            },
+            {'settled': 1, 'outcome': outcome},
             where: 'id = ? AND settled = 0',
             whereArgs: [forecast['id']],
           );
@@ -76,7 +65,7 @@ class ForecastSettlementService {
     });
   }
 
-  static int? _evaluate({
+  static int? evaluateSelection({
     required String market,
     required String selection,
     required int homeGoals,
@@ -89,25 +78,21 @@ class ForecastSettlementService {
             : homeGoals == awayGoals
                 ? 'draw'
                 : 'away_win';
-
         return selection == actual ? 1 : 0;
 
       case 'total_goals':
-        final over = homeGoals + awayGoals >= 3;
-        final actual = over ? 'over_2.5' : 'under_2.5';
-
+        final actual = homeGoals + awayGoals >= 3
+            ? 'over_2.5'
+            : 'under_2.5';
         return selection == actual ? 1 : 0;
 
       case 'both_teams_to_score':
-        final yes = homeGoals > 0 && awayGoals > 0;
-        final actual = yes ? 'yes' : 'no';
-
+        final actual =
+            homeGoals > 0 && awayGoals > 0 ? 'yes' : 'no';
         return selection == actual ? 1 : 0;
 
       case 'correct_score':
-        final actual = '$homeGoals-$awayGoals';
-
-        return selection == actual ? 1 : 0;
+        return selection == '$homeGoals-$awayGoals' ? 1 : 0;
 
       default:
         return null;
