@@ -1,4 +1,3 @@
-
 import 'dart:math' as math;
 
 import 'local_database.dart';
@@ -47,6 +46,12 @@ class ForecastMetricsService {
     return calculate(rows);
   }
 
+  static const _expectedSelections = {
+    'match_result': {'home_win', 'draw', 'away_win'},
+    'total_goals': {'over_2.5', 'under_2.5'},
+    'both_teams_to_score': {'yes', 'no'},
+  };
+
   static List<ForecastMarketMetrics> calculate(
     List<Map<String, Object?>> rows,
   ) {
@@ -56,12 +61,14 @@ class ForecastMetricsService {
       final matchId = row['match_id'];
       final market = row['market'];
       final version = row['model_version'];
+      final selection = row['selection'];
       final probability = row['probability'];
       final outcome = row['outcome'];
 
       if (matchId is! String ||
           market is! String ||
           version is! String ||
+          selection is! String ||
           probability is! num ||
           outcome is! num) {
         continue;
@@ -70,7 +77,10 @@ class ForecastMetricsService {
       final p = probability.toDouble();
       final o = outcome.toInt();
 
-      if (!p.isFinite || p < 0 || p > 1 || (o != 0 && o != 1)) {
+      if (!p.isFinite ||
+          p < 0 ||
+          p > 1 ||
+          (o != 0 && o != 1)) {
         continue;
       }
 
@@ -85,14 +95,48 @@ class ForecastMetricsService {
 
       final market = group.first['market'] as String;
       final version = group.first['model_version'] as String;
-      final key = '$market\u0000$version';
+
+      final selections = <String>{};
+      var valid = true;
+      var positiveOutcomes = 0;
+
+      for (final row in group) {
+        final selection = row['selection'] as String;
+        if (!selections.add(selection)) {
+          valid = false;
+          break;
+        }
+
+        if ((row['outcome'] as num).toInt() == 1) {
+          positiveOutcomes++;
+        }
+      }
+
+      if (!valid) continue;
+
+      final expected = _expectedSelections[market];
+
+      if (expected != null) {
+        if (selections.length != expected.length ||
+            !selections.containsAll(expected) ||
+            positiveOutcomes != 1) {
+          continue;
+        }
+      } else if (market == 'correct_score') {
+        if (selections.length != 5 || positiveOutcomes > 1) {
+          continue;
+        }
+      } else {
+        continue;
+      }
 
       final probabilities = group
           .map((row) => (row['probability'] as num).toDouble())
           .toList();
 
-      final outcomes =
-          group.map((row) => (row['outcome'] as num).toInt()).toList();
+      final outcomes = group
+          .map((row) => (row['outcome'] as num).toInt())
+          .toList();
 
       final maxProbability =
           probabilities.reduce((a, b) => a > b ? a : b);
@@ -106,17 +150,13 @@ class ForecastMetricsService {
         }
       }
 
+      final key = '$market\u0000$version';
       final accumulator =
           accumulators.putIfAbsent(key, () => _Accumulator(market, version));
 
       accumulator.matches++;
+      if (correct) accumulator.correct++;
 
-      if (correct) {
-        accumulator.correct++;
-      }
-
-      // Correct score stores only the top five outcomes.
-      // Its complete probability distribution is unavailable.
       if (market == 'correct_score') continue;
 
       var brier = 0.0;
@@ -132,11 +172,9 @@ class ForecastMetricsService {
       }
 
       accumulator.brierTotal += brier;
-
       accumulator.logLossTotal -= math.log(
         actualProbability.clamp(1e-15, 1.0).toDouble(),
       );
-
       accumulator.probabilityMatches++;
     }
 
@@ -157,10 +195,9 @@ class ForecastMetricsService {
     }).toList();
 
     result.sort((a, b) {
-      final marketOrder = a.market.compareTo(b.market);
-
-      return marketOrder != 0
-          ? marketOrder
+      final order = a.market.compareTo(b.market);
+      return order != 0
+          ? order
           : a.modelVersion.compareTo(b.modelVersion);
     });
 
@@ -177,7 +214,6 @@ class _Accumulator {
   int matches = 0;
   int correct = 0;
   int probabilityMatches = 0;
-
   double brierTotal = 0;
   double logLossTotal = 0;
 }
