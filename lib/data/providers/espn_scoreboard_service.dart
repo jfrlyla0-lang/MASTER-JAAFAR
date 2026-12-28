@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,7 +11,9 @@ class EspnMatch {
     required this.awayTeam,
     required this.kickoffUtc,
     required this.status,
+    required this.competitionId,
     required this.competition,
+    this.competitionCountry,
     this.homeScore,
     this.awayScore,
   });
@@ -22,27 +25,29 @@ class EspnMatch {
   final String awayTeam;
   final DateTime kickoffUtc;
   final String status;
+  final String competitionId;
   final String competition;
+  final String? competitionCountry;
   final int? homeScore;
   final int? awayScore;
 
   bool get isFinished =>
-      status == 'STATUS_FULL_TIME' ||
-      status == 'STATUS_FINAL';
+      status == 'STATUS_FULL_TIME' || status == 'STATUS_FINAL';
 
   factory EspnMatch.fromJson(Map<String, dynamic> json) {
     final competitions = json['competitions'] as List? ?? [];
-    final competition = competitions.isNotEmpty
+    final competitionData = competitions.isNotEmpty
         ? _asMap(competitions.first)
         : <String, dynamic>{};
 
-    final competitors = competition['competitors'] as List? ?? [];
+    final competitors = competitionData['competitors'] as List? ?? [];
 
     Map<String, dynamic>? home;
     Map<String, dynamic>? away;
 
     for (final item in competitors) {
       final competitor = _asMap(item);
+
       if (competitor['homeAway'] == 'home') {
         home = competitor;
       } else if (competitor['homeAway'] == 'away') {
@@ -54,9 +59,9 @@ class EspnMatch {
       throw const FormatException('Missing team information');
     }
 
-    final homeTeam = _asMap(home['team']);
-    final awayTeam = _asMap(away['team']);
-    final statusInfo = _asMap(competition['status']);
+    final homeTeamData = _asMap(home['team']);
+    final awayTeamData = _asMap(away['team']);
+    final statusInfo = _asMap(competitionData['status']);
     final statusType = _asMap(statusInfo['type']);
 
     final date = DateTime.tryParse(
@@ -67,18 +72,38 @@ class EspnMatch {
       throw const FormatException('Invalid match date');
     }
 
+    final league = _asMap(json['league']);
+    final season = _asMap(json['season']);
+
+    final competitionId = (
+      competitionData['league'] != null
+          ? _asMap(competitionData['league'])['id']
+          : null
+    ) ??
+        league['id'] ??
+        json['leagueId'] ??
+        competitionData['id'];
+
+    final competitionName = league['name'] ??
+        competitionData['name'] ??
+        competitionData['altGameNote'] ??
+        json['name'] ??
+        'Unknown competition';
+
+    final country = league['country'] ??
+        _asMap(league['countryInfo'])['name'];
+
     return EspnMatch(
       id: (json['id'] ?? '').toString(),
-      homeTeamId: (homeTeam['id'] ?? '').toString(),
-      homeTeam: (homeTeam['displayName'] ?? '').toString(),
-      awayTeamId: (awayTeam['id'] ?? '').toString(),
-      awayTeam: (awayTeam['displayName'] ?? '').toString(),
+      homeTeamId: (homeTeamData['id'] ?? '').toString(),
+      homeTeam: (homeTeamData['displayName'] ?? '').toString(),
+      awayTeamId: (awayTeamData['id'] ?? '').toString(),
+      awayTeam: (awayTeamData['displayName'] ?? '').toString(),
       kickoffUtc: date.toUtc(),
       status: (statusType['name'] ?? 'UNKNOWN').toString(),
-      competition: (competition['altGameNote'] ??
-              json['name'] ??
-              'Unknown competition')
-          .toString(),
+      competitionId: (competitionId ?? '').toString(),
+      competition: competitionName.toString(),
+      competitionCountry: country?.toString(),
       homeScore: int.tryParse((home['score'] ?? '').toString()),
       awayScore: int.tryParse((away['score'] ?? '').toString()),
     );
@@ -157,12 +182,14 @@ class EspnScoreboardService {
           final match = EspnMatch.fromJson(event);
 
           if (match.id.isNotEmpty &&
+              match.homeTeamId.isNotEmpty &&
+              match.awayTeamId.isNotEmpty &&
               match.homeTeam.isNotEmpty &&
               match.awayTeam.isNotEmpty) {
             matches.add(match);
           }
         } on FormatException {
-          // Skip incomplete records; never invent missing values.
+          // Skip incomplete records.
         }
       }
 
