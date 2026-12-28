@@ -34,7 +34,9 @@ class PoissonModel {
         homeExpectedGoals <= 0 ||
         awayExpectedGoals <= 0 ||
         maxGoals < 4) {
-      throw ArgumentError('Expected goals must be positive finite values.');
+      throw ArgumentError(
+        'Expected goals must be positive finite values.',
+      );
     }
 
     final home = _distribution(homeExpectedGoals);
@@ -48,34 +50,50 @@ class PoissonModel {
       ),
     );
 
+    var totalMass = 0.0;
+
+    for (final row in matrix) {
+      for (final probability in row) {
+        totalMass += probability;
+      }
+    }
+
+    if (!totalMass.isFinite || totalMass <= 0) {
+      throw StateError('Unable to normalize score probabilities.');
+    }
+
     var homeWin = 0.0;
     var draw = 0.0;
     var awayWin = 0.0;
     var over25 = 0.0;
     var btts = 0.0;
 
-    for (var h = 0; h <= maxGoals; h++) {
-      for (var a = 0; a <= maxGoals; a++) {
-        final probability = matrix[h][a];
+    final normalizedMatrix = List.generate(
+      maxGoals + 1,
+      (h) => List.generate(
+        maxGoals + 1,
+        (a) {
+          final probability = matrix[h][a] / totalMass;
 
-        if (h > a) homeWin += probability;
-        if (h == a) draw += probability;
-        if (h < a) awayWin += probability;
-        if (h + a >= 3) over25 += probability;
-        if (h > 0 && a > 0) btts += probability;
-      }
-    }
+          if (h > a) homeWin += probability;
+          if (h == a) draw += probability;
+          if (h < a) awayWin += probability;
+          if (h + a >= 3) over25 += probability;
+          if (h > 0 && a > 0) btts += probability;
 
-    final resultMass = homeWin + draw + awayWin;
+          return probability;
+        },
+      ),
+    );
 
     return MatchProbabilities(
-      homeWin: homeWin / resultMass,
-      draw: draw / resultMass,
-      awayWin: awayWin / resultMass,
+      homeWin: homeWin,
+      draw: draw,
+      awayWin: awayWin,
       over25: over25,
       under25: 1 - over25,
       bothTeamsToScore: btts,
-      scoreMatrix: matrix,
+      scoreMatrix: normalizedMatrix,
     );
   }
 
