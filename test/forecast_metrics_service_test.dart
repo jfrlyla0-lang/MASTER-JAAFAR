@@ -1,4 +1,3 @@
-
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -46,8 +45,10 @@ void main() {
         row('m1', 'match_result', 'home_win', 0.8, 1),
         row('m1', 'match_result', 'draw', 0.1, 0),
         row('m1', 'match_result', 'away_win', 0.1, 0),
+
         row('m1', 'total_goals', 'over_2.5', 0.6, 1),
         row('m1', 'total_goals', 'under_2.5', 0.4, 0),
+
         row(
           'm1',
           'match_result',
@@ -56,9 +57,33 @@ void main() {
           1,
           version: 'another-model',
         ),
+        row(
+          'm1',
+          'match_result',
+          'draw',
+          0.1,
+          0,
+          version: 'another-model',
+        ),
+        row(
+          'm1',
+          'match_result',
+          'away_win',
+          0.1,
+          0,
+          version: 'another-model',
+        ),
       ]);
 
       expect(metrics, hasLength(3));
+      expect(
+        metrics.map((item) => '${item.market}:${item.modelVersion}').toSet(),
+        {
+          'match_result:team-strength-poisson-v1',
+          'total_goals:team-strength-poisson-v1',
+          'match_result:another-model',
+        },
+      );
     });
 
     test('counts a correct score anywhere in the top five', () {
