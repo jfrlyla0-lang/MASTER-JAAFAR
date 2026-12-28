@@ -36,15 +36,6 @@ class MarketDataCoverageService {
   final LocalDatabase _database;
   final int minimumMatches;
 
-  static const completedStatuses = [
-    'FINAL',
-    'STATUS_FINAL',
-    'FULL_TIME',
-    'STATUS_FULL_TIME',
-    'COMPLETED',
-    'STATUS_COMPLETED',
-  ];
-
   Future<List<MarketCoverage>> loadCoverage() async {
     if (minimumMatches < 1) {
       throw ArgumentError.value(minimumMatches, 'minimumMatches');
@@ -81,20 +72,9 @@ class MarketDataCoverageService {
       ],
     );
 
-    final events = await db.query(
-      'match_events',
-      columns: [
-        'match_id',
-        'team_id',
-        'yellow_card',
-        'red_card',
-      ],
-    );
-
     return calculate(
       matches: matches,
       statistics: statistics,
-      events: events,
       minimumMatches: minimumMatches,
     );
   }
@@ -109,42 +89,27 @@ class MarketDataCoverageService {
       throw ArgumentError.value(minimumMatches, 'minimumMatches');
     }
 
-    final statsByMatch = <String, Map<String, Set<String>>>{};
+    final statsByMatch = <String, Map<String, Map<String, double>>>{};
 
     for (final row in statistics) {
       final matchId = _string(row['match_id']);
       final teamId = _string(row['team_id']);
       final name = _normalize(_string(row['statistic_name']) ?? '');
+      final rawValue = row['numeric_value'];
 
       if (matchId == null ||
           teamId == null ||
           name.isEmpty ||
-          row['numeric_value'] is! num) {
+          rawValue is! num ||
+          !rawValue.isFinite ||
+          rawValue < 0) {
         continue;
       }
 
       statsByMatch
-          .putIfAbsent(matchId, () => <String, Set<String>>{})
-          .putIfAbsent(teamId, () => <String>{})
-          .add(name);
-    }
-
-    final cardEventsByMatch = <String, Set<String>>{};
-
-    for (final row in events) {
-      final matchId = _string(row['match_id']);
-      final teamId = _string(row['team_id']);
-
-      if (matchId == null || teamId == null) continue;
-
-      final hasYellow = _isTrue(row['yellow_card']);
-      final hasRed = _isTrue(row['red_card']);
-
-      if (hasYellow || hasRed) {
-        cardEventsByMatch
-            .putIfAbsent(matchId, () => <String>{})
-            .add(teamId);
-      }
+          .putIfAbsent(matchId, () => <String, Map<String, double>>{})
+          .putIfAbsent(teamId, () => <String, double>{})[name] =
+          rawValue.toDouble();
     }
 
     final groups = <String, _CoverageAccumulator>{};
@@ -174,22 +139,14 @@ class MarketDataCoverageService {
       group.completed++;
 
       final matchStats = statsByMatch[matchId] ?? const {};
-      final homeStats = matchStats[homeId] ?? const <String>{};
-      final awayStats = matchStats[awayId] ?? const <String>{};
+      final homeStats = matchStats[homeId] ?? const <String, double>{};
+      final awayStats = matchStats[awayId] ?? const <String, double>{};
 
       if (_hasCornerStat(homeStats) && _hasCornerStat(awayStats)) {
         group.corners++;
       }
 
-      final eventTeams =
-          cardEventsByMatch[matchId] ?? const <String>{};
-
-      final homeHasCardData =
-          _hasCardStats(homeStats) || eventTeams.contains(homeId);
-      final awayHasCardData =
-          _hasCardStats(awayStats) || eventTeams.contains(awayId);
-
-      if (homeHasCardData && awayHasCardData) {
+      if (_hasCardStats(homeStats) && _hasCardStats(awayStats)) {
         group.cards++;
       }
     }
@@ -215,26 +172,22 @@ class MarketDataCoverageService {
     return result;
   }
 
-  static bool _hasCornerStat(Set<String> names) {
-    return names.any((name) =>
+  static bool _hasCornerStat(Map<String, double> stats) {
+    return stats.keys.any((name) =>
         name == 'woncorners' ||
         name == 'corners' ||
         name == 'cornerkicks' ||
         name == 'cornerkickswon');
   }
 
-  static bool _hasCardStats(Set<String> names) {
-    return names.any((name) =>
+  static bool _hasCardStats(Map<String, double> stats) {
+    return stats.keys.any((name) =>
         name == 'yellowcards' ||
         name == 'yellowcard' ||
         name == 'totalyellowcards' ||
         name == 'redcards' ||
         name == 'redcard' ||
         name == 'totalredcards');
-  }
-
-  static bool _isTrue(Object? value) {
-    return value == true || value == 1 || value == '1';
   }
 
   static String _normalize(String value) =>
