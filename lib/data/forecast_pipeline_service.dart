@@ -1,3 +1,4 @@
+
 import 'local_database.dart';
 import 'historical_match_forecast_service.dart';
 import 'forecast_persistence_service.dart';
@@ -70,19 +71,31 @@ class ForecastPipelineService {
   final ForecastSettlementService _settlement;
   final ForecastMetricsService _metrics;
 
+  static const String _eligibleStatusSql = '''
+    UPPER(COALESCE(status, '')) NOT LIKE '%POSTPONED%'
+    AND UPPER(COALESCE(status, '')) NOT LIKE '%CANCEL%'
+    AND UPPER(COALESCE(status, '')) NOT LIKE '%ABANDON%'
+    AND UPPER(COALESCE(status, '')) NOT LIKE '%SUSPEND%'
+    AND UPPER(COALESCE(status, '')) NOT LIKE '%DELAY%'
+    AND UPPER(COALESCE(status, '')) NOT LIKE '%CANCELED%'
+  ''';
+
   Future<ForecastDashboardData> refresh({DateTime? now}) async {
     final current = (now ?? DateTime.now()).toUtc();
     final db = await _database.database;
 
-    // تسوية التوقعات بعد انتهاء المباريات.
     final settled = await _settlement.settleFinishedMatches();
 
-    // جلب المباريات القادمة فقط.
     final fixtures = await db.query(
       'matches',
       columns: ['id'],
-      where: 'kickoff_utc > ? AND competition_id IS NOT NULL '
-          'AND home_score IS NULL AND away_score IS NULL',
+      where: '''
+        kickoff_utc > ?
+        AND competition_id IS NOT NULL
+        AND home_score IS NULL
+        AND away_score IS NULL
+        AND ($_eligibleStatusSql)
+      ''',
       whereArgs: [current.toIso8601String()],
       orderBy: 'kickoff_utc ASC',
       limit: 250,
@@ -91,9 +104,12 @@ class ForecastPipelineService {
     var generated = 0;
     var skipped = 0;
 
-    // إنشاء التوقعات وحفظها.
     for (final fixture in fixtures) {
-      final matchId = fixture['id'] as String;
+      final matchId = fixture['id']?.toString() ?? '';
+      if (matchId.isEmpty) {
+        skipped++;
+        continue;
+      }
 
       try {
         final forecast =
@@ -114,7 +130,6 @@ class ForecastPipelineService {
       }
     }
 
-    // قراءة التوقعات المحفوظة للمباريات القادمة.
     final rows = await db.rawQuery(
       '''
       SELECT
@@ -134,6 +149,7 @@ class ForecastPipelineService {
         AND m.kickoff_utc > ?
         AND m.home_score IS NULL
         AND m.away_score IS NULL
+        AND ($_eligibleStatusSql)
       ORDER BY m.kickoff_utc ASC, f.market ASC, f.probability DESC
       ''',
       [
@@ -145,7 +161,8 @@ class ForecastPipelineService {
     final grouped = <String, List<Map<String, Object?>>>{};
 
     for (final row in rows) {
-      final id = row['match_id'] as String;
+      final id = row['match_id']?.toString() ?? '';
+      if (id.isEmpty) continue;
       grouped.putIfAbsent(id, () => []).add(row);
     }
 
@@ -153,22 +170,19 @@ class ForecastPipelineService {
 
     for (final entry in grouped.entries) {
       final first = entry.value.first;
-
       final kickoff = DateTime.tryParse(
         first['kickoff_utc']?.toString() ?? '',
       );
 
-      if (kickoff == null) continue;
+      if (kickoff == null || !kickoff.isAfter(current)) continue;
 
       final selections = <ForecastSelectionView>[];
 
       for (final row in entry.value) {
         final raw = row['probability'];
-
         if (raw is! num) continue;
 
         final probability = raw.toDouble();
-
         if (!probability.isFinite ||
             probability < 0 ||
             probability > 1) {
@@ -177,12 +191,14 @@ class ForecastPipelineService {
 
         selections.add(
           ForecastSelectionView(
-            market: row['market'] as String,
-            selection: row['selection'] as String,
+            market: row['market']?.toString() ?? '',
+            selection: row['selection']?.toString() ?? '',
             probability: probability,
           ),
         );
       }
+
+      if (selections.isEmpty) continue;
 
       views.add(
         ForecastMatchView(
