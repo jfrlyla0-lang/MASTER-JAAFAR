@@ -1,3 +1,4 @@
+
 import 'package:sqflite/sqflite.dart';
 
 import 'local_database.dart';
@@ -38,7 +39,7 @@ class MatchSyncService {
             'country': null,
             'updated_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.update,
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
         await transaction.insert(
@@ -49,7 +50,7 @@ class MatchSyncService {
             'country': null,
             'updated_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.update,
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
         final competitionId = match.competitionId.trim().isEmpty
@@ -66,7 +67,7 @@ class MatchSyncService {
               'source': 'ESPN',
               'updated_at': now,
             },
-            conflictAlgorithm: ConflictAlgorithm.update,
+            conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
 
@@ -86,7 +87,7 @@ class MatchSyncService {
             'updated_at': now,
             'last_synced_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.update,
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
 
         savedCount++;
