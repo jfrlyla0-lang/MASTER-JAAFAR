@@ -1,3 +1,4 @@
+
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -29,7 +30,11 @@ void main() {
         math.pow(0.5 - 1, 2)
       ) / 2;
 
-      expect(metrics.single.brierScore, closeTo(expectedBrier, 1e-10));
+      expect(
+        metrics.single.brierScore,
+        closeTo(expectedBrier, 1e-10),
+      );
+
       expect(
         metrics.single.logLoss,
         closeTo(-(math.log(0.7) + math.log(0.5)) / 2, 1e-10),
@@ -56,19 +61,47 @@ void main() {
       expect(metrics, hasLength(3));
     });
 
-    test('uses five correct-score selections for top-five accuracy', () {
+    test('counts a correct score anywhere in the top five', () {
       final metrics = ForecastMetricsService.calculate([
-        row('m1', 'correct_score', '2-1', 0.3, 1),
-        row('m1', 'correct_score', '1-0', 0.2, 0),
-        row('m1', 'correct_score', '1-1', 0.18, 0),
-        row('m1', 'correct_score', '2-0', 0.12, 0),
-        row('m1', 'correct_score', '0-0', 0.08, 0),
+        row('m1', 'correct_score', '2-1', 0.30, 0),
+        row('m1', 'correct_score', '1-0', 0.25, 1),
+        row('m1', 'correct_score', '1-1', 0.20, 0),
+        row('m1', 'correct_score', '2-0', 0.15, 0),
+        row('m1', 'correct_score', '0-0', 0.10, 0),
       ]);
 
       expect(metrics, hasLength(1));
+      expect(metrics.single.settledMatches, 1);
+      expect(metrics.single.correctPredictions, 1);
       expect(metrics.single.accuracy, 1);
       expect(metrics.single.brierScore, isNull);
       expect(metrics.single.logLoss, isNull);
+    });
+
+    test('does not count a score outside the top five', () {
+      final metrics = ForecastMetricsService.calculate([
+        row('m1', 'correct_score', '2-1', 0.30, 0),
+        row('m1', 'correct_score', '1-0', 0.25, 0),
+        row('m1', 'correct_score', '1-1', 0.20, 0),
+        row('m1', 'correct_score', '2-0', 0.15, 0),
+        row('m1', 'correct_score', '0-0', 0.10, 0),
+      ]);
+
+      expect(metrics, hasLength(1));
+      expect(metrics.single.correctPredictions, 0);
+      expect(metrics.single.accuracy, 0);
+    });
+
+    test('rejects multiple correct-score outcomes', () {
+      final metrics = ForecastMetricsService.calculate([
+        row('m1', 'correct_score', '2-1', 0.30, 1),
+        row('m1', 'correct_score', '1-0', 0.25, 1),
+        row('m1', 'correct_score', '1-1', 0.20, 0),
+        row('m1', 'correct_score', '2-0', 0.15, 0),
+        row('m1', 'correct_score', '0-0', 0.10, 0),
+      ]);
+
+      expect(metrics, isEmpty);
     });
 
     test('ignores incomplete and duplicate market selections', () {
