@@ -1,3 +1,4 @@
+
 import 'package:sqflite/sqflite.dart';
 
 import 'local_database.dart';
@@ -38,7 +39,7 @@ class MatchSyncService {
             'country': null,
             'updated_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.replace,
+          conflictAlgorithm: ConflictAlgorithm.update,
         );
 
         await transaction.insert(
@@ -49,7 +50,7 @@ class MatchSyncService {
             'country': null,
             'updated_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.replace,
+          conflictAlgorithm: ConflictAlgorithm.update,
         );
 
         await transaction.insert(
@@ -68,7 +69,7 @@ class MatchSyncService {
             'updated_at': now,
             'last_synced_at': now,
           },
-          conflictAlgorithm: ConflictAlgorithm.replace,
+          conflictAlgorithm: ConflictAlgorithm.update,
         );
 
         savedCount++;
