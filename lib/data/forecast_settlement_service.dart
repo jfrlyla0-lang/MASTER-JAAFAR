@@ -1,13 +1,24 @@
-import 'package:sqflite/sqflite.dart';
 
 import 'local_database.dart';
 
 class ForecastSettlementService {
-  ForecastSettlementService({
-    LocalDatabase? database,
-  }) : _database = database ?? LocalDatabase.instance;
+  ForecastSettlementService({LocalDatabase? database})
+      : _database = database ?? LocalDatabase.instance;
 
   final LocalDatabase _database;
+
+  static bool isCompletedStatus(String status) {
+    const completed = {
+      'FINAL',
+      'STATUS_FINAL',
+      'FULL_TIME',
+      'STATUS_FULL_TIME',
+      'COMPLETED',
+      'STATUS_COMPLETED',
+    };
+
+    return completed.contains(status.trim().toUpperCase());
+  }
 
   Future<int> settleFinishedMatches() async {
     final db = await _database.database;
@@ -19,10 +30,13 @@ class ForecastSettlementService {
         where: '''
           home_score IS NOT NULL
           AND away_score IS NOT NULL
-          AND (
-            UPPER(status) LIKE '%FINAL%'
-            OR UPPER(status) LIKE '%FULL_TIME%'
-            OR UPPER(status) LIKE '%COMPLETED%'
+          AND UPPER(TRIM(status)) IN (
+            'FINAL',
+            'STATUS_FINAL',
+            'FULL_TIME',
+            'STATUS_FULL_TIME',
+            'COMPLETED',
+            'STATUS_COMPLETED'
           )
         ''',
       );
@@ -31,8 +45,12 @@ class ForecastSettlementService {
 
       for (final match in matches) {
         final matchId = match['id'] as String;
-        final home = match['home_score'] as int;
-        final away = match['away_score'] as int;
+        final home = match['home_score'];
+        final away = match['away_score'];
+
+        if (home is! int || away is! int || home < 0 || away < 0) {
+          continue;
+        }
 
         final forecasts = await tx.query(
           'forecasts',
@@ -50,14 +68,12 @@ class ForecastSettlementService {
 
           if (outcome == null) continue;
 
-          final changed = await tx.update(
+          settledCount += await tx.update(
             'forecasts',
             {'settled': 1, 'outcome': outcome},
             where: 'id = ? AND settled = 0',
             whereArgs: [forecast['id']],
           );
-
-          if (changed > 0) settledCount++;
         }
       }
 
@@ -71,6 +87,8 @@ class ForecastSettlementService {
     required int homeGoals,
     required int awayGoals,
   }) {
+    if (homeGoals < 0 || awayGoals < 0) return null;
+
     switch (market) {
       case 'match_result':
         final actual = homeGoals > awayGoals
