@@ -1,4 +1,3 @@
-
 import 'local_database.dart';
 
 class MarketCoverage {
@@ -69,21 +68,9 @@ class MarketDataCoverageService {
       ],
     );
 
-    final events = await db.query(
-      'match_events',
-      columns: [
-        'match_id',
-        'team_id',
-        'yellow_card',
-        'red_card',
-        'event_type',
-      ],
-    );
-
     return calculate(
       matches: matches,
       statistics: statistics,
-      events: events,
       minimumMatches: minimumMatches,
     );
   }
@@ -91,7 +78,7 @@ class MarketDataCoverageService {
   static List<MarketCoverage> calculate({
     required List<Map<String, Object?>> matches,
     required List<Map<String, Object?>> statistics,
-    required List<Map<String, Object?>> events,
+    List<Map<String, Object?>> events = const [],
     int minimumMatches = 30,
   }) {
     if (minimumMatches < 1) {
@@ -112,35 +99,10 @@ class MarketDataCoverageService {
         continue;
       }
 
-      final matchStats = statsByMatch.putIfAbsent(
-        matchId,
-        () => <String, Set<String>>{},
-      );
-
-      matchStats.putIfAbsent(teamId, () => <String>{}).add(name);
-    }
-
-    final cardTeamsByMatch = <String, Set<String>>{};
-
-    for (final row in events) {
-      final matchId = _string(row['match_id']);
-      final teamId = _string(row['team_id']);
-      if (matchId == null || teamId == null) continue;
-
-      final yellow = _isOne(row['yellow_card']);
-      final red = _isOne(row['red_card']);
-      final type = _normalize(_string(row['event_type']) ?? '');
-
-      final isCard = yellow ||
-          red ||
-          type.contains('yellowcard') ||
-          type.contains('redcard');
-
-      if (!isCard) continue;
-
-      cardTeamsByMatch
-          .putIfAbsent(matchId, () => <String>{})
-          .add(teamId);
+      statsByMatch
+          .putIfAbsent(matchId, () => <String, Set<String>>{})
+          .putIfAbsent(teamId, () => <String>{})
+          .add(name);
     }
 
     final groups = <String, _CoverageAccumulator>{};
@@ -177,17 +139,7 @@ class MarketDataCoverageService {
         group.corners++;
       }
 
-      final homeHasCardStats = _hasCardStats(homeStats);
-      final awayHasCardStats = _hasCardStats(awayStats);
-
-      final eventTeams = cardTeamsByMatch[matchId] ?? const <String>{};
-      final bothHaveCardEvents =
-          eventTeams.contains(homeId) && eventTeams.contains(awayId);
-
-      // نعتبر تغطية البطاقات متوفرة فقط إذا ظهر مصدر إحصائي
-      // للفريقين أو أحداث بطاقات مسجلة لكليهما.
-      if ((homeHasCardStats && awayHasCardStats) ||
-          bothHaveCardEvents) {
+      if (_hasCardStats(homeStats) && _hasCardStats(awayStats)) {
         group.cards++;
       }
     }
@@ -204,10 +156,9 @@ class MarketDataCoverageService {
     }).toList();
 
     result.sort((a, b) {
-      final nameOrder =
-          a.competitionName.compareTo(b.competitionName);
-      return nameOrder != 0
-          ? nameOrder
+      final order = a.competitionName.compareTo(b.competitionName);
+      return order != 0
+          ? order
           : a.competitionId.compareTo(b.competitionId);
     });
 
@@ -223,17 +174,13 @@ class MarketDataCoverageService {
   }
 
   static bool _hasCardStats(Set<String> names) {
-    final hasYellow = names.any((name) =>
+    return names.any((name) =>
         name == 'yellowcards' ||
         name == 'yellowcard' ||
-        name == 'totalyellowcards');
-
-    final hasRed = names.any((name) =>
+        name == 'totalyellowcards' ||
         name == 'redcards' ||
         name == 'redcard' ||
         name == 'totalredcards');
-
-    return hasYellow || hasRed;
   }
 
   static String _normalize(String value) =>
@@ -244,9 +191,6 @@ class MarketDataCoverageService {
     final result = value.toString().trim();
     return result.isEmpty ? null : result;
   }
-
-  static bool _isOne(Object? value) =>
-      value == true || value == 1 || value == '1';
 }
 
 class _CoverageAccumulator {
