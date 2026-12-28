@@ -1,3 +1,4 @@
+
 import 'local_database.dart';
 
 class MarketCoverage {
@@ -36,6 +37,15 @@ class MarketDataCoverageService {
   final LocalDatabase _database;
   final int minimumMatches;
 
+  static const completedStatuses = [
+    'FINAL',
+    'STATUS_FINAL',
+    'FULL_TIME',
+    'STATUS_FULL_TIME',
+    'COMPLETED',
+    'STATUS_COMPLETED',
+  ];
+
   Future<List<MarketCoverage>> loadCoverage() async {
     if (minimumMatches < 1) {
       throw ArgumentError.value(minimumMatches, 'minimumMatches');
@@ -48,12 +58,16 @@ class MarketDataCoverageService {
              home_team_id, away_team_id
       FROM matches
       WHERE competition_id IS NOT NULL
+        AND TRIM(competition_id) != ''
         AND home_score IS NOT NULL
         AND away_score IS NOT NULL
-        AND (
-          UPPER(status) LIKE '%FINAL%'
-          OR UPPER(status) LIKE '%FULL_TIME%'
-          OR UPPER(status) LIKE '%COMPLETED%'
+        AND UPPER(TRIM(status)) IN (
+          'FINAL',
+          'STATUS_FINAL',
+          'FULL_TIME',
+          'STATUS_FULL_TIME',
+          'COMPLETED',
+          'STATUS_COMPLETED'
         )
       ORDER BY competition_id, kickoff_utc
     ''');
