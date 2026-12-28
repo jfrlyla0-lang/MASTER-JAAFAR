@@ -1,6 +1,5 @@
-import 'dart:math' as math;
 
-import 'package:sqflite/sqflite.dart';
+import 'dart:math' as math;
 
 import 'local_database.dart';
 
@@ -91,10 +90,13 @@ class ForecastMetricsService {
       final probabilities = group
           .map((row) => (row['probability'] as num).toDouble())
           .toList();
+
       final outcomes =
           group.map((row) => (row['outcome'] as num).toInt()).toList();
 
-      final maxProbability = probabilities.reduce(math.max);
+      final maxProbability =
+          probabilities.reduce((a, b) => a > b ? a : b);
+
       var correct = false;
 
       for (var i = 0; i < group.length; i++) {
@@ -106,8 +108,12 @@ class ForecastMetricsService {
 
       final accumulator =
           accumulators.putIfAbsent(key, () => _Accumulator(market, version));
+
       accumulator.matches++;
-      if (correct) accumulator.correct++;
+
+      if (correct) {
+        accumulator.correct++;
+      }
 
       // Correct score stores only the top five outcomes.
       // Its complete probability distribution is unavailable.
@@ -126,9 +132,11 @@ class ForecastMetricsService {
       }
 
       accumulator.brierTotal += brier;
+
       accumulator.logLossTotal -= math.log(
         actualProbability.clamp(1e-15, 1.0).toDouble(),
       );
+
       accumulator.probabilityMatches++;
     }
 
@@ -150,6 +158,7 @@ class ForecastMetricsService {
 
     result.sort((a, b) {
       final marketOrder = a.market.compareTo(b.market);
+
       return marketOrder != 0
           ? marketOrder
           : a.modelVersion.compareTo(b.modelVersion);
@@ -164,9 +173,11 @@ class _Accumulator {
 
   final String market;
   final String modelVersion;
+
   int matches = 0;
   int correct = 0;
   int probabilityMatches = 0;
+
   double brierTotal = 0;
   double logLossTotal = 0;
 }
