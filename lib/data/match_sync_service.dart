@@ -1,4 +1,3 @@
-
 import 'package:sqflite/sqflite.dart';
 
 import 'local_database.dart';
@@ -53,11 +52,29 @@ class MatchSyncService {
           conflictAlgorithm: ConflictAlgorithm.update,
         );
 
+        final competitionId = match.competitionId.trim().isEmpty
+            ? null
+            : match.competitionId.trim();
+
+        if (competitionId != null) {
+          await transaction.insert(
+            'competitions',
+            {
+              'id': competitionId,
+              'name': match.competition,
+              'country': match.competitionCountry,
+              'source': 'ESPN',
+              'updated_at': now,
+            },
+            conflictAlgorithm: ConflictAlgorithm.update,
+          );
+        }
+
         await transaction.insert(
           'matches',
           {
             'id': match.id,
-            'competition_id': null,
+            'competition_id': competitionId,
             'competition_name': match.competition,
             'home_team_id': match.homeTeamId,
             'away_team_id': match.awayTeamId,
