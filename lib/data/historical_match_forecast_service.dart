@@ -1,3 +1,4 @@
+
 import 'package:sqflite/sqflite.dart';
 
 import 'local_database.dart';
@@ -17,7 +18,7 @@ class HistoricalMatchForecastService {
   final int maxHistory;
 
   Future<MatchForecast?> predictForMatch(String matchId) async {
-    if (maxHistory < 1) return null;
+    if (matchId.trim().isEmpty || maxHistory < 1) return null;
 
     final db = await _database.database;
 
@@ -32,19 +33,37 @@ class HistoricalMatchForecastService {
 
     final fixture = fixtures.first;
 
-    final competitionId = fixture['competition_id'] as String?;
-    final homeTeamId = fixture['home_team_id'] as String;
-    final awayTeamId = fixture['away_team_id'] as String;
+    final competitionId = _readString(fixture['competition_id']);
+    final homeTeamId = _readString(fixture['home_team_id']);
+    final awayTeamId = _readString(fixture['away_team_id']);
     final kickoff = DateTime.tryParse(
-      fixture['kickoff_utc'] as String,
+      _readString(fixture['kickoff_utc']),
     );
 
     if (competitionId == null ||
         competitionId.isEmpty ||
+        homeTeamId == null ||
+        homeTeamId.isEmpty ||
+        awayTeamId == null ||
+        awayTeamId.isEmpty ||
         kickoff == null ||
         homeTeamId == awayTeamId) {
       return null;
     }
+
+    // لا ننشئ توقعاً لمباراة بدأت أو انتهت أو ألغيت.
+    final status = _readString(fixture['status'])?.toUpperCase() ?? '';
+    if (_isIneligibleStatus(status) ||
+        status.contains('FINAL') ||
+        status.contains('FULL_TIME') ||
+        status.contains('COMPLETED') ||
+        status.contains('IN_PROGRESS') ||
+        status.contains('LIVE')) {
+      return null;
+    }
+
+    final kickoffUtc = kickoff.toUtc();
+    if (!kickoffUtc.isAfter(DateTime.now().toUtc())) return null;
 
     final rows = await db.rawQuery(
       '''
@@ -67,7 +86,7 @@ class HistoricalMatchForecastService {
       [
         competitionId,
         matchId,
-        kickoff.toUtc().toIso8601String(),
+        kickoffUtc.toIso8601String(),
         maxHistory,
       ],
     );
@@ -78,7 +97,7 @@ class HistoricalMatchForecastService {
       homeTeamId: homeTeamId,
       awayTeamId: awayTeamId,
       history: history,
-      kickoff: kickoff,
+      kickoff: kickoffUtc,
     );
   }
 
@@ -89,26 +108,23 @@ class HistoricalMatchForecastService {
 
     for (final row in rows) {
       final playedAt = DateTime.tryParse(
-        row['kickoff_utc'] as String? ?? '',
+        _readString(row['kickoff_utc']) ?? '',
       );
 
-      final homeGoals = row['home_score'];
-      final awayGoals = row['away_score'];
+      final homeGoals = _readScore(row['home_score']);
+      final awayGoals = _readScore(row['away_score']);
+
+      final homeTeamId = _readString(row['home_team_id']);
+      final awayTeamId = _readString(row['away_team_id']);
 
       if (playedAt == null ||
-          homeGoals is! int ||
-          awayGoals is! int ||
+          homeGoals == null ||
+          awayGoals == null ||
           homeGoals < 0 ||
-          awayGoals < 0) {
-        continue;
-      }
-
-      final homeTeamId = row['home_team_id'] as String?;
-      final awayTeamId = row['away_team_id'] as String?;
-
-      if (homeTeamId == null ||
-          awayTeamId == null ||
+          awayGoals < 0 ||
+          homeTeamId == null ||
           homeTeamId.isEmpty ||
+          awayTeamId == null ||
           awayTeamId.isEmpty ||
           homeTeamId == awayTeamId) {
         continue;
@@ -126,5 +142,27 @@ class HistoricalMatchForecastService {
     }
 
     return result;
+  }
+
+  static String? _readString(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    return text.isEmpty ? null : text;
+  }
+
+  static int? _readScore(Object? value) {
+    if (value is int) return value;
+    if (value is num && value.isFinite && value == value.roundToDouble()) {
+      return value.toInt();
+    }
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  static bool _isIneligibleStatus(String status) {
+    return status.contains('POSTPONED') ||
+        status.contains('CANCEL') ||
+        status.contains('ABANDON') ||
+        status.contains('SUSPEND') ||
+        status.contains('DELAY');
   }
 }
