@@ -1,3 +1,4 @@
+
 import 'local_database.dart';
 import 'historical_match_forecast_service.dart';
 import 'forecast_persistence_service.dart';
@@ -119,7 +120,10 @@ class ForecastPipelineService {
 
       try {
         final forecast =
-            await _historicalForecasts.predictForMatch(matchId);
+            await _historicalForecasts.predictForMatch(
+          matchId,
+          now: current,
+        );
 
         if (forecast == null) {
           skipped++;
