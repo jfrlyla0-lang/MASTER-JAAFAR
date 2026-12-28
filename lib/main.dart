@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'data/local_database.dart';
 import 'domain/forecast/poisson_model.dart';
@@ -32,13 +33,15 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const demo = PoissonModel(maxGoals: 8).predict(
+    final demo = const PoissonModel(maxGoals: 8).predict(
       homeExpectedGoals: 1.35,
       awayExpectedGoals: 1.05,
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('MASTER.JAAFAR')),
+      appBar: AppBar(
+        title: const Text('MASTER.JAAFAR'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -82,7 +85,8 @@ class DashboardPage extends StatelessWidget {
                     '${(demo.homeWin * 100).toStringAsFixed(1)}%',
                   ),
                   Text(
-                    'تعادل: ${(demo.draw * 100).toStringAsFixed(1)}%',
+                    'تعادل: '
+                    '${(demo.draw * 100).toStringAsFixed(1)}%',
                   ),
                   Text(
                     'فوز الضيف: '
