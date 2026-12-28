@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import 'data/forecast_pipeline_service.dart';
@@ -381,8 +382,8 @@ class _DashboardPageState extends State<DashboardPage> {
         const SizedBox(height: 4),
         LinearProgressIndicator(
           value: total == 0
-              ? 0
-              : (available / total).clamp(0.0, 1.0),
+              ? 0.0
+              : (available / total).clamp(0.0, 1.0).toDouble(),
         ),
         const SizedBox(height: 3),
         Text(
@@ -416,52 +417,41 @@ class _DashboardPageState extends State<DashboardPage> {
             'توقعات محفوظة محلياً وتسوية تلقائية بعد النتيجة النهائية.',
           ),
           const SizedBox(height: 12),
-
           OutlinedButton.icon(
             onPressed: _busy ? null : _chooseDate,
             icon: const Icon(Icons.calendar_month),
             label: Text('تاريخ المزامنة: ${_date(_selectedDate)}'),
           ),
-
           FilledButton.icon(
             onPressed: _busy ? null : _syncAndAnalyze,
             icon: const Icon(Icons.sync),
             label: const Text('مزامنة ESPN وتشغيل التحليل'),
           ),
-
           const SizedBox(height: 6),
-
           OutlinedButton.icon(
             onPressed: _busy ? null : _analyzeSaved,
             icon: const Icon(Icons.analytics_outlined),
             label: const Text('تحليل البيانات المحفوظة فقط'),
           ),
-
           if (_busy) const LinearProgressIndicator(),
-
           const SizedBox(height: 10),
-
           Card(
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Text(_status),
             ),
           ),
-
           if (_error != null)
             Text(
               _error!,
               style: const TextStyle(color: Colors.red),
             ),
-
           if (data != null) ...[
             const SizedBox(height: 18),
-
             Text(
               'التوقعات القادمة (${data.matches.length})',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-
             if (data.matches.isEmpty)
               const Card(
                 child: Padding(
@@ -472,18 +462,13 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ),
               ),
-
             ...data.matches.map(_forecastCard),
-
             const SizedBox(height: 18),
-
             Text(
               'تغطية بيانات الأسواق (${data.marketCoverage.length})',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-
             const SizedBox(height: 8),
-
             const Text(
               'هذا القسم يقيس توفر البيانات التاريخية فقط. '
               'لا يعني أن توقعات الركنيات أو البطاقات أصبحت متاحة.',
@@ -492,9 +477,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 fontSize: 12,
               ),
             ),
-
             const SizedBox(height: 8),
-
             if (data.marketCoverage.isEmpty)
               const Card(
                 child: Padding(
@@ -504,36 +487,27 @@ class _DashboardPageState extends State<DashboardPage> {
                   ),
                 ),
               ),
-
             ...data.marketCoverage.map(_coverageCard),
-
             const SizedBox(height: 12),
-
             Text(
               'مؤشرات الأداء (${data.metrics.length})',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-
             if (data.metrics.isEmpty)
               const Text(
                 'تظهر المؤشرات بعد تسوية مباريات لها توقعات محفوظة.',
               ),
-
             ...data.metrics.map(_metricCard),
-
             Text(
               'مباريات لم يتوفر لها تاريخ كافٍ: '
               '${data.skippedMatches}',
             ),
           ],
-
           const SizedBox(height: 18),
-
           Text(
             'المباريات المحفوظة (${_savedMatches.length})',
             style: Theme.of(context).textTheme.titleMedium,
           ),
-
           ..._savedMatches.map((m) {
             return Card(
               child: ListTile(
@@ -554,9 +528,7 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
             );
           }),
-
           const SizedBox(height: 16),
-
           const Text(
             'الأسواق الحالية: نتيجة المباراة، أكثر أو أقل من 2.5 هدف، '
             'تسجيل الفريقين، وأفضل خمس نتائج صحيحة. '
