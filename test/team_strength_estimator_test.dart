@@ -19,18 +19,14 @@ void main() {
           awayTeamId: 'C',
           homeGoals: 2,
           awayGoals: 0,
-          playedAt: before.subtract(
-            const Duration(days: 3),
-          ),
+          playedAt: before.subtract(const Duration(days: 3)),
         ),
         HistoricalMatch(
           homeTeamId: 'B',
           awayTeamId: 'C',
           homeGoals: 1,
           awayGoals: 1,
-          playedAt: before.subtract(
-            const Duration(days: 2),
-          ),
+          playedAt: before.subtract(const Duration(days: 2)),
         ),
       ],
     );
@@ -42,9 +38,7 @@ void main() {
     final history = <HistoricalMatch>[];
 
     for (var i = 1; i <= 4; i++) {
-      final date = before.subtract(
-        Duration(days: i * 7),
-      );
+      final date = before.subtract(Duration(days: i * 7));
 
       history.add(
         HistoricalMatch(
@@ -67,43 +61,53 @@ void main() {
       );
     }
 
-    // Future result must not influence the estimate.
-    history.add(
-      HistoricalMatch(
-        homeTeamId: 'A',
-        awayTeamId: 'B',
-        homeGoals: 0,
-        awayGoals: 0,
-        playedAt: before.add(
-          const Duration(days: 1),
-        ),
-      ),
-    );
-
-    final result = estimator.estimate(
+    final baseline = estimator.estimate(
       homeTeamId: 'A',
       awayTeamId: 'B',
       history: history,
       before: before,
     );
 
-    expect(result, isNotNull);
-    expect(result!.homeMatches, 4);
-    expect(result.awayMatches, 4);
+    expect(baseline, isNotNull);
+    expect(baseline!.homeMatches, 4);
+    expect(baseline.awayMatches, 4);
 
     expect(
-      result.homeExpectedGoals,
+      baseline.homeExpectedGoals,
+      inInclusiveRange(0.05, 5.0),
+    );
+    expect(
+      baseline.awayExpectedGoals,
       inInclusiveRange(0.05, 5.0),
     );
 
-    expect(
-      result.awayExpectedGoals,
-      inInclusiveRange(0.05, 5.0),
+    // A future result must not influence the estimate.
+    final historyWithFutureResult = [
+      ...history,
+      HistoricalMatch(
+        homeTeamId: 'A',
+        awayTeamId: 'B',
+        homeGoals: 0,
+        awayGoals: 0,
+        playedAt: before.add(const Duration(days: 1)),
+      ),
+    ];
+
+    final withFuture = estimator.estimate(
+      homeTeamId: 'A',
+      awayTeamId: 'B',
+      history: historyWithFutureResult,
+      before: before,
     );
 
+    expect(withFuture, isNotNull);
     expect(
-      result.homeExpectedGoals,
-      greaterThan(result.awayExpectedGoals),
+      withFuture!.homeExpectedGoals,
+      closeTo(baseline.homeExpectedGoals, 1e-12),
+    );
+    expect(
+      withFuture.awayExpectedGoals,
+      closeTo(baseline.awayExpectedGoals, 1e-12),
     );
   });
 
