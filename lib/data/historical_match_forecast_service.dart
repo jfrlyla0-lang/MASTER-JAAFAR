@@ -17,9 +17,13 @@ class HistoricalMatchForecastService {
   final MatchForecastEngine _engine;
   final int maxHistory;
 
-  Future<MatchForecast?> predictForMatch(String matchId) async {
+  Future<MatchForecast?> predictForMatch(
+    String matchId, {
+    DateTime? now,
+  }) async {
     if (matchId.trim().isEmpty || maxHistory < 1) return null;
 
+    final current = (now ?? DateTime.now()).toUtc();
     final db = await _database.database;
 
     final fixtures = await db.query(
@@ -37,7 +41,7 @@ class HistoricalMatchForecastService {
     final homeTeamId = _readString(fixture['home_team_id']);
     final awayTeamId = _readString(fixture['away_team_id']);
     final kickoff = DateTime.tryParse(
-      _readString(fixture['kickoff_utc']),
+      _readString(fixture['kickoff_utc']) ?? '',
     );
 
     if (competitionId == null ||
@@ -51,8 +55,8 @@ class HistoricalMatchForecastService {
       return null;
     }
 
-    // لا ننشئ توقعاً لمباراة بدأت أو انتهت أو ألغيت.
     final status = _readString(fixture['status'])?.toUpperCase() ?? '';
+
     if (_isIneligibleStatus(status) ||
         status.contains('FINAL') ||
         status.contains('FULL_TIME') ||
@@ -63,7 +67,8 @@ class HistoricalMatchForecastService {
     }
 
     final kickoffUtc = kickoff.toUtc();
-    if (!kickoffUtc.isAfter(DateTime.now().toUtc())) return null;
+
+    if (!kickoffUtc.isAfter(current)) return null;
 
     final rows = await db.rawQuery(
       '''
@@ -152,9 +157,13 @@ class HistoricalMatchForecastService {
 
   static int? _readScore(Object? value) {
     if (value is int) return value;
-    if (value is num && value.isFinite && value == value.roundToDouble()) {
+
+    if (value is num &&
+        value.isFinite &&
+        value == value.roundToDouble()) {
       return value.toInt();
     }
+
     return int.tryParse(value?.toString() ?? '');
   }
 
