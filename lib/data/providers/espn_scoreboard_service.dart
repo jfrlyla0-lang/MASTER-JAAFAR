@@ -72,26 +72,17 @@ class EspnMatch {
       throw const FormatException('Invalid match date');
     }
 
-    final league = _asMap(json['league']);
-    final season = _asMap(json['season']);
+    final eventUid = (json['uid'] ?? '').toString();
+    final leagueIdMatch = RegExp(r'(?:^|~)l:([^~]+)')
+        .firstMatch(eventUid);
 
-    final competitionId = (
-      competitionData['league'] != null
-          ? _asMap(competitionData['league'])['id']
-          : null
-    ) ??
-        league['id'] ??
-        json['leagueId'] ??
-        competitionData['id'];
+    final competitionId = leagueIdMatch?.group(1) ?? '';
 
-    final competitionName = league['name'] ??
-        competitionData['name'] ??
-        competitionData['altGameNote'] ??
-        json['name'] ??
-        'Unknown competition';
-
-    final country = league['country'] ??
-        _asMap(league['countryInfo'])['name'];
+    final competitionName = (
+      competitionData['altGameNote'] ??
+      _asMap(json['league'])['name'] ??
+      'Unknown competition'
+    ).toString();
 
     return EspnMatch(
       id: (json['id'] ?? '').toString(),
@@ -101,9 +92,9 @@ class EspnMatch {
       awayTeam: (awayTeamData['displayName'] ?? '').toString(),
       kickoffUtc: date.toUtc(),
       status: (statusType['name'] ?? 'UNKNOWN').toString(),
-      competitionId: (competitionId ?? '').toString(),
-      competition: competitionName.toString(),
-      competitionCountry: country?.toString(),
+      competitionId: competitionId,
+      competition: competitionName,
+      competitionCountry: null,
       homeScore: int.tryParse((home['score'] ?? '').toString()),
       awayScore: int.tryParse((away['score'] ?? '').toString()),
     );
