@@ -1,10 +1,10 @@
-
 import 'package:flutter/material.dart';
 
 import 'data/forecast_pipeline_service.dart';
 import 'data/local_database.dart';
 import 'data/match_sync_service.dart';
 import 'data/market_data_coverage_service.dart';
+import 'presentation/historical_backtest_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -404,6 +404,19 @@ class _DashboardPageState extends State<DashboardPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('MASTER.JAAFAR'),
+        actions: [
+          IconButton(
+            tooltip: 'الاختبار التاريخي',
+            icon: const Icon(Icons.history),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const HistoricalBacktestPage(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
